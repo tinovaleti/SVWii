@@ -1,0 +1,1 @@
+using System; using System.Collections.Generic; class P { static void Main() { var a = new[] { 5, 4, 3 }; Console.WriteLine(a[1]); IList<int> li = new[] { 9, 8, 7 }; Console.WriteLine(li.Count); Console.WriteLine(li[1]); Console.WriteLine(li.IndexOf(7)); } }

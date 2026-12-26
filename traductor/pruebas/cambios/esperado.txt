@@ -1,0 +1,28 @@
+[guau2guauguau3]
+rex2.5/toto0.5/TrueTrue
+7 9
+hola
+5
+1.5
+5
+DoubleString
+x
+43
+46
+True
+nada
+17
+12
+sin nombre 0 True 200 False
+True|False|True|0|True|-300
+1 2 3.5 d2999 5
+3000
+3000
+dos||dos|0|True|-300
+2.5|0|2.5|0|True|-300
+Juego.Par|Juego.Par|Juego.Par|0|True|-300
+0 False 0 [] 4
+4 True 6 [a=5;b=6;5,6,5.6.] [] 0
+z=1;1,0.240True
+True
+x=y;y,y.

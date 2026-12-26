@@ -1,0 +1,16 @@
+sal/
+traductor/sal
+traductor/nucleo/Nucleo.cs
+*.dll
+*.dol
+*.elf
+*.raw
+*.xnb
+*.xwb
+*.xsb
+*.xgs
+*.wtx
+codigo.bin
+Content/
+Contents/
+Saves/
