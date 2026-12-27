@@ -25,7 +25,7 @@ Formatear la tarjeta borra todo lo que tiene. Si ya la usás en la Wii, guardá 
 
 ## 1. Bajá el programa
 
-1. Entrá a [Releases](../../releases), elegí la versión más nueva y bajá el archivo que empieza con `SVWii-`. No es el que dice "Source code".
+1. En la página del proyecto, entrá a la carpeta [descargas](descargas), abrí el archivo que empieza con `SVWii-` y termina en `.zip`, y bajalo con el botón de descarga (**Download raw file**).
 2. Descomprimilo en la computadora. Adentro está la carpeta `apps`.
 
 No hace falta compilar nada. Si igual querés hacerlo, está explicado [al final](#compilarlo-vos).

@@ -24,7 +24,7 @@ Los pocos cambios que hacen falta para la consola están en `traductor/cambios/`
 
 ## Compilar
 
-No hace falta para jugar: en [Releases](../../releases) hay una versión de prueba armada.
+No hace falta para jugar: en la carpeta [descargas](descargas) hay una versión de prueba armada.
 
 Hace falta Linux con Docker, .NET SDK 8, Python 3, git, curl y unzip.
 
@@ -40,7 +40,7 @@ La carpeta para la SD queda en `sal/`. `bash paquete/armar-zip.sh` compila y arm
 
 **La guía completa, paso a paso, está en [INSTALAR.md](INSTALAR.md).** En resumen:
 
-1. Bajá el zip de [Releases](../../releases) y copiá su carpeta `apps` a la raíz de la SD.
+1. Bajá el zip de la carpeta [descargas](descargas) y copiá su carpeta `apps` a la raíz de la SD.
 2. Copiá a la SD la carpeta entera donde está instalado el juego (en Mac alcanza con `Contents`).
 3. Abrí uno de los dos programas desde el Homebrew Channel y apretá A. Al terminar podés sacar la carpeta original de la SD.
 
@@ -61,6 +61,7 @@ Para preparar todo de nuevo, borrá `svwii/programa.txt` y `svwii/instalador.txt
 | `traductor` | Traductor, tipos básicos, reemplazos, instalador y pruebas |
 | `biblioteca` | Biblioteca de DolphinDotNet modificada y capa gráfica propia |
 | `nativo` | Tiempo de ejecución en C: memoria, dibujo, sonido, tarjeta y controles |
+| `descargas` | Programa armado para la SD |
 | `licencias` | Textos de licencias de terceros |
 
 Pruebas en la PC, sin archivos del juego: `bash traductor/pc/armar.sh && bash traductor/pc/probar.sh` (hacen falta `qemu-user` y `gcc-powerpc-linux-gnu`).
