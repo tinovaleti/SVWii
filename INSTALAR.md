@@ -2,6 +2,8 @@
 
 SVWii abre **tu propia copia** de Stardew Valley en la Wii. No trae nada del juego: la primera vez convierte la copia que vos ponés en la tarjeta SD.
 
+Stardew Valley es © ConcernedApe. SVWii no es oficial, no está afiliado a ConcernedApe ni a Nintendo y no cuenta con su aval.
+
 > **Antes de empezar**
 >
 > - Es una **versión de prueba**. Con este nombre, SVWii todavía no se probó en una Wii real, solo en el emulador Dolphin. Lo que dice "en una Wii real" se comprobó con versiones anteriores del mismo proyecto, que usaban la carpeta `starwii`.

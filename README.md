@@ -2,7 +2,7 @@
 
 Programa **no oficial y experimental** para la Wii que prepara y abre **tu propia copia** de Stardew Valley 1.6.15 para computadora.
 
-**No trae nada del juego**: ni código, ni imágenes, ni textos, ni sonidos. Sin una copia propia no hace nada. No tiene relación con ConcernedApe ni con Nintendo, y no cuenta con su aprobación. Los nombres se usan solo para decir con qué es compatible. Por favor, comprá el juego.
+**No trae nada del juego**: ni código, ni imágenes, ni textos, ni sonidos. Sin una copia propia no hace nada. Stardew Valley es © ConcernedApe. SVWii no es oficial, no está afiliado a ConcernedApe ni a Nintendo y no cuenta con su aval. Los nombres se usan solo para decir con qué es compatible. Por favor, comprá el juego.
 
 ## Cómo funciona
 
