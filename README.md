@@ -24,6 +24,8 @@ Los pocos cambios que hacen falta para la consola están en `traductor/cambios/`
 
 ## Compilar
 
+No hace falta para jugar: en [Releases](../../releases) hay una versión de prueba armada.
+
 Hace falta Linux con Docker, .NET SDK 8, Python 3, git, curl y unzip.
 
 ```
@@ -32,11 +34,13 @@ WIIMOTE=0 ./compilar.sh         # solo controles de GameCube
 WIIMOTE=wiiuse ./compilar.sh    # lector de libogc2, para comparar: no se puede repartir
 ```
 
-La carpeta para la SD queda en `sal/`. Antes de repartir un programa compilado, leé [LICENCIAS.md](LICENCIAS.md).
+La carpeta para la SD queda en `sal/`. `bash paquete/armar-zip.sh` compila y arma el zip para repartir, con las licencias y el código fuente adentro. Antes de repartir un programa compilado, leé [LICENCIAS.md](LICENCIAS.md).
 
 ## Usar
 
-1. Copiá la carpeta `apps` a la raíz de la SD.
+**La guía completa, paso a paso, está en [INSTALAR.md](INSTALAR.md).** En resumen:
+
+1. Bajá el zip de [Releases](../../releases) y copiá su carpeta `apps` a la raíz de la SD.
 2. Copiá a la SD la carpeta entera donde está instalado el juego (en Mac alcanza con `Contents`).
 3. Abrí uno de los dos programas desde el Homebrew Channel y apretá A. Al terminar podés sacar la carpeta original de la SD.
 

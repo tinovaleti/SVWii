@@ -11,7 +11,8 @@ SVWii está construido sobre [DolphinDotNet](https://github.com/capz/DolphinDotN
 | [libogc2](https://github.com/extremscorner/libogc2) (se enlaza, no se incluye) | zlib y otras | `licencias/libogc2.txt`, `rtems_license.txt`, `lwbt.txt` |
 | wiiuse, dentro de libogc2 (solo con `WIIMOTE=wiiuse`) | GPL-3.0 o posterior | ver `LICENCIAS.md` |
 | [libfat](https://github.com/extremscorner/libfat) (se enlaza, no se incluye) | BSD | `licencias/libfat.txt` |
-| newlib y libgcc, de devkitPPC (se enlazan) | varias, permisivas; GPL con excepción | [devkitPro](https://devkitpro.org) |
+| [newlib](https://sourceware.org/newlib/), de devkitPPC (se enlaza) | varias, permisivas | `licencias/newlib.txt` |
+| libgcc, de devkitPPC (se enlaza) | GPL-3.0 con la excepción de GCC, que permite repartir el resultado | [GCC](https://www.gnu.org/licenses/gcc-exception-3.1.html) |
 
 La capa `biblioteca/xna` ofrece las mismas llamadas que MonoGame y no contiene su código.
 
