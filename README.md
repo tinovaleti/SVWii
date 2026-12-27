@@ -14,9 +14,13 @@ Los pocos cambios que hacen falta para la consola están en `traductor/cambios/`
 
 ## Estado
 
-- Probado en el emulador Dolphin, con un jugador y una copia de Mac. La preparación tarda varios minutos, una sola vez.
-- **Esta versión no se probó en una Wii real.** Una versión anterior, con casi el mismo código pero otro lector de Wiimote, sí anduvo en una, con una copia de Windows. Falta probar copias de Linux o GOG y otras versiones del juego.
-- Se omite el inicio de Steam porque ese servicio no existe en la Wii. No hay logros ni juego en línea.
+- Son dos programas, que pueden estar juntos en la SD y comparten lo convertido y las partidas:
+  - **SVWii**, para un jugador.
+  - **SVWii de a varios**, con pantalla dividida para dos y entrada por IP a la granja de una PC en la misma red.
+- La preparación tarda varios minutos, una sola vez.
+- Versiones anteriores de los dos anduvieron en una Wii real, con una copia de Windows. **Los últimos cambios (puntero más firme, personajes animados al jugar con una PC y monstruos de la mina en pantalla dividida) solo se probaron en el emulador Dolphin.** Falta probar copias de Linux o GOG y otras versiones del juego.
+- Se omite el inicio de Steam porque ese servicio no existe en la Wii. No hay logros ni juego por Internet con amigos de Steam o GOG.
+- No lee el Classic Controller. Los Wiimotes se emparejan desde el menú de la Wii.
 
 ## Compilar
 
@@ -34,9 +38,17 @@ La carpeta para la SD queda en `sal/`. Antes de repartir un programa compilado, 
 
 1. Copiá la carpeta `apps` a la raíz de la SD.
 2. Copiá a la SD la carpeta entera donde está instalado el juego (en Mac alcanza con `Contents`).
-3. Abrí SVWii desde el Homebrew Channel y apretá A. Al terminar podés sacar la carpeta original de la SD.
+3. Abrí uno de los dos programas desde el Homebrew Channel y apretá A. Al terminar podés sacar la carpeta original de la SD.
 
 Para preparar todo de nuevo, borrá `svwii/programa.txt` y `svwii/instalador.txt`.
+
+**Pantalla dividida:** cargá una partida que tenga una cabaña en la granja. Ya en la granja, el segundo Wiimote aprieta HOME, HOME de nuevo, y elige su granjero con 2. Para pasar la noche se acuestan los dos.
+
+**Con una PC:** la PC abre como anfitriona una granja con una cabaña libre, con la misma versión del juego y sin mods. En la Wii: Cooperativo, unirse por IP, y la dirección local de la PC. Usa el puerto UDP 24642. La partida se guarda en la PC.
+
+**Si la tele corta los bordes:** mantené − y + un segundo y elegí el margen en la pantalla de botones.
+
+**Si algo falla:** `svwii/registro.txt` (o `registro-varios.txt`) anota tiempos, mandos y red. Puede tener direcciones IP de tu red: miralo antes de compartirlo.
 
 ## Carpetas
 

@@ -1,3 +1,4 @@
+/* Archivo de DolphinDotNet, modificado para SVWii en diciembre de 2026. Ver CREDITOS.md. */
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -39,6 +40,14 @@ public static class NetworkRuntime
         return done;
     }
     public static void Stop(){if(NativeNetwork.NetStatus()==0)throw new InvalidOperationException("Interface setup is still running.");IsReady=false;NativeNetwork.NetStop();for(int i=0;i<pending.Count;i++)pending[i].Abort();pending.Clear();cursor=0;Dns.ClearCache();}
+    /// <summary>Enciende la red y espera (hasta 15 s) a tener direccion. No marca IsReady: los puertos nuevos siguen naciendo adentro.</summary>
+    private static bool on;
+    internal static void StartNow()
+    {
+        if(on||IsReady)return;Check(NativeNetwork.NetStart(0,0,0,1));int from=Now,state;
+        while((state=NativeNetwork.NetStatus())==0){if(unchecked(Now-from)>15000)throw new SocketException(0,-2);Thread.Sleep(20);}
+        if(state!=1)throw new SocketException(NativeNetwork.NetError(),-2);on=true;
+    }
     internal static void RequireReady(){if(!IsReady)throw new InvalidOperationException("Network is not ready.");}
     internal static void Check(int result){if(result<0&&result!=-1)throw new SocketException(result==-2?NativeNetwork.NetError():0,result);}
     private sealed class StartOperation : Operation

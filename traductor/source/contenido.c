@@ -9,6 +9,7 @@ void rt_con_plan(void *f, void *o, const Desc *const *d, void *const *p, int n);
 const DndPlan *const *dnd_plans;
 uint32_t dnd_plan_count;
 #define HEADER ((uint32_t)sizeof(DndObject))
+char ultimo_abierto[96]; uint32_t abiertos;      /* para el registro */
 enum { BUFFER = 16384, MAX_READERS = 96, MAX_NAME = 512 };
 typedef struct { char name[72]; const DndPlan *plan; } Reader;
 typedef struct { FILE *file; DndManagedHeap *heap; uint32_t at, have; bool failed; int readers; uint8_t bytes[BUFFER]; Reader reader[MAX_READERS]; } Source;
@@ -153,7 +154,7 @@ static FILE *open_file(const DndString *path) {
     char name[MAX_NAME] = ""; size_t at = 0;
 #endif
     for (uint32_t i = 0; path && i < path->length && at < sizeof(name) - 1; i++) name[at++] = path->chars[i] == '\\' ? '/' : (char)path->chars[i];
-    name[at] = 0; return fopen(name, "rb");
+    name[at] = 0; { uint32_t k = strlen(name); strcpy(ultimo_abierto, name + (k > 95 ? k - 95 : 0)); abiertos++; } return fopen(name, "rb");
 }
 int dnd_content_custom(int64_t type) { const DndPlan *p = plan_of(type); return p && p->kind == DND_PLAN_CUSTOM; }
 int dnd_content_exists(DndString *path) { FILE *f = open_file(path); if (f) fclose(f); return f != NULL; }

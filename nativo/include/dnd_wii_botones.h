@@ -12,7 +12,9 @@
 #include <string.h>
 
 enum { BOT_NADA, BOT_HERRAMIENTA, BOT_ACCION, BOT_MENU, BOT_FABRICAR, BOT_DIARIO, BOT_ANTERIOR, BOT_SIGUIENTE, BOT_FILA_ANT, BOT_FILA_SIG, BOT_ACCIONES };
-enum { BOT_RESTAURAR = BOT_ACCIONES - 1, BOT_SALIR, BOT_FILAS };   /* filas de la pantalla: las acciones y dos mas */
+enum { BOT_RESTAURAR = BOT_ACCIONES - 1, BOT_ALTO, BOT_ANCHO, BOT_SALIR, BOT_FILAS };   /* filas de la pantalla: las acciones y cuatro mas */
+#define BOT_MARGENES 8
+static uint8_t bot_margen[2] = {3, 2};      /* negro arriba y abajo, y a los lados, de a 8 puntos de los 480 y 640 */
 #define BOT_NUN 12
 #define BOT_SOLO 5             /* y otros tantos con B apretado */
 #define BOT_ABRIR_MS 1000
@@ -75,7 +77,7 @@ static bool bot_asignar(uint8_t *t, int n, int action, int slot) {
 }
 
 /* ---- La pantalla ---- */
-enum { BOT_AVISO_NO, BOT_AVISO_LISTO, BOT_AVISO_CAMBIO, BOT_AVISO_FIJO, BOT_AVISO_TARDE, BOT_AVISO_SEGURO, BOT_AVISO_FABRICA };
+enum { BOT_AVISO_NO, BOT_AVISO_LISTO, BOT_AVISO_CAMBIO, BOT_AVISO_FIJO, BOT_AVISO_TARDE, BOT_AVISO_SEGURO, BOT_AVISO_FABRICA, BOT_AVISO_MARGEN };
 typedef struct {
     bool open, capture, combo, sure, nun;
     int row, notice, dir;
@@ -136,6 +138,7 @@ static uint32_t bot_paso(BotPantalla *s, BotMapa *map, int scheme, uint32_t held
         else bot_cerrar(s, held);
     } else if (pressed & accept) {
         if (s->row == BOT_SALIR) bot_cerrar(s, held);
+        else if (s->row == BOT_ALTO || s->row == BOT_ANCHO) { uint8_t *m = &bot_margen[s->row - BOT_ALTO]; *m = (*m + 1) % BOT_MARGENES; s->notice = BOT_AVISO_MARGEN; }
         else if (s->row != BOT_RESTAURAR) { s->capture = true; s->since = now; s->notice = BOT_AVISO_NO; }
         else if (!s->sure) { s->sure = true; s->notice = BOT_AVISO_SEGURO; }
         else { memcpy(t, nun ? bot_fabrica.nun : bot_fabrica.solo, n); s->sure = false; s->notice = BOT_AVISO_FABRICA; }
@@ -165,13 +168,13 @@ static void bot_leer(BotMapa *maps, const BotArchivo *f, size_t bytes) {
 /* ---- Textos: 36 letras por renglon ---- */
 static const char *const bot_nombre[BOT_FILAS] = {
     "Usar herramienta", "Acción / aceptar", "Menú / volver", "Fabricar", "Diario", "Objeto anterior", "Objeto siguiente",
-    "Fila anterior", "Fila siguiente", "Volver a los de fábrica", "Guardar y salir"
+    "Fila anterior", "Fila siguiente", "Volver a los de fábrica", "Margen arriba y abajo", "Margen a los lados", "Guardar y salir"
 };
 static const char *const bot_nombre_nun[BOT_NUN] = {"A", "B", "C", "Z", "-", "+", "1", "2", "Cruz ↑", "Cruz ↓", "Cruz ←", "Cruz →"};
 static const char *const bot_nombre_solo[2 * BOT_SOLO] = {"2", "1", "A", "-", "+", "B con 2", "B con 1", "B con A", "B con -", "B con +"};
 static const char *const bot_aviso[] = {
     "", "Ese ya era su botón.", "Listo, cambiado.", "Ese botón es fijo. Probá con otro.", "No cambié nada.",
-    "¿Seguro? Aceptá de nuevo.", "Volvieron los de fábrica."
+    "¿Seguro? Aceptá de nuevo.", "Volvieron los de fábrica.", "Que se vea el borde celeste."
 };
 static void bot_valor(const BotMapa *m, bool nun, int action, char *out, size_t room) {
     const uint8_t *t = nun ? m->nun : m->solo; int n = nun ? BOT_NUN : 2 * BOT_SOLO; out[0] = 0;

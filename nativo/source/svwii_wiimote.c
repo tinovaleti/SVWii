@@ -3,15 +3,21 @@
  * Las respuestas del mando llegan por interrupcion y solo se anotan. WPAD_ScanPads, una vez por cuadro,
  * manda lo que sigue y traduce el ultimo informe. Nada espera: un mando tarda unos 15 cuadros en quedar listo. */
 #include "svwii_wiimote.h"
+#include "svwii_puntero.h"
 #include <bte/bte.h>
 #include <ogc/conf.h>
 #include <ogc/lwp_watchdog.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #define MANDOS 4
+#define COLA 16                     /* informes que se guardan entre cuadro y cuadro: a 100 por segundo, 160 ms */
 #define REINTENTO 200               /* ms sin respuesta antes de repetir un pedido */
 #define INTENTOS 5
+#ifndef DORMIR
+#define DORMIR 300                  /* segundos sin tocar nada antes de apagar un mando, para cuidar las pilas */
+#endif
 #define BARRA 69                    /* la barra esta arriba o abajo del televisor: apuntando al medio se la ve corrida */
 enum { PRENDER_IR = 0x13, PRENDER_IR2 = 0x1a, LUCES = 0x11, FORMATO = 0x12, ESTADO = 0x15, VIBRAR = 0x10, ESCRIBIR = 0x16, LEER = 0x17 };
 
@@ -37,12 +43,14 @@ typedef struct {
     volatile u8 estado;
     u8 leido[16];
     u8 crudo[21]; volatile bool hay;
+    struct { u8 b[21]; u64 t; } cola[COLA]; volatile u32 puestos; u32 vistos; u64 anterior;      /* informes para el puntero: llegan mas que cuadros dibuja el juego */
     u8 paso, intentos; bool mandado, listo, vibra, vibra_pedido, era_accesorio;
     u64 cuando;
     bool centrado; float cx, cy, rx, ry;            /* palanca del Nunchuk */
-    float sx, sy; bool hubo;                        /* de un punto de la barra al otro, ya enderezado */
-    float px, py; u8 perdido;
+    SvPuntero puntero;
     u32 ancho, alto;
+    volatile u32 informes, hueco; u64 ultimo;       /* para el registro: cuantos llegaron y la espera mas larga, en ms */
+    u64 uso, desde;
     WPADData d;
 } Mando;
 
@@ -55,6 +63,15 @@ static volatile bool etapa_lista;
 static bool iniciado, registrado;
 static int motor = 1, barra_arriba = 1;
 
+/* Lo que paso con los mandos, para el registro. Se anota tambien desde la interrupcion; lo escribe otro hilo con WPAD_Suceso. */
+enum { S_LLEGO, S_LISTO, S_CORTE, S_NUNCHUK, S_SIN, S_OTRO, S_MUDO, S_DORMIR, S_BT, S_CONOCIDOS };
+static struct { u32 ms; u8 que, cual; s16 dato; } sucesos[64];
+static volatile u32 s_puso, s_saco; static u64 arranque;
+static void suceso(int que, int cual, int dato) {
+    u32 l = IRQ_Disable();
+    if (s_puso - s_saco < 64) { u32 k = s_puso % 64; sucesos[k].ms = ticks_to_millisecs(gettime() - arranque); sucesos[k].que = que; sucesos[k].cual = cual; sucesos[k].dato = dato; s_puso++; }
+    IRQ_Restore(l);
+}
 static Mando *de(struct bte_pcb *pcb) { for (int i = 0; i < MANDOS; i++) if (mandos[i].pcb == pcb) return &mandos[i]; return NULL; }
 static bool vencio(u64 desde, u32 ms) { return ticks_to_millisecs(gettime() - desde) >= ms; }
 
@@ -70,7 +87,8 @@ static s32 recibir(void *arg, void *datos, u16 n) {
     } else if (b[0] == 0x22 && n >= 5) {
         if (b[3] != LEER && b[3] != ESTADO) { m->error = b[4]; m->contesto = b[3]; }
     } else if (b[0] == 0x37 && n >= 22) {
-        memcpy(m->crudo, b + 1, 21); m->hay = true;
+        u64 t = gettime(); if (m->ultimo) { u32 h = ticks_to_millisecs(t - m->ultimo); if (h > m->hueco) m->hueco = h; } m->ultimo = t; m->informes++;
+        memcpy(m->crudo, b + 1, 21); m->hay = true; memcpy(m->cola[m->puestos % COLA].b, b + 1, 21); m->cola[m->puestos % COLA].t = t; m->puestos++;
     }
     return ERR_OK;
 }
@@ -79,18 +97,18 @@ static s32 al_conectar(void *arg, struct bte_pcb *pcb, u8 err) {
     if (err != ERR_OK || de(pcb)) return ERR_OK;
     for (int i = 0; i < MANDOS; i++) if (!mandos[i].pcb) {
         Mando *m = &mandos[i]; u32 w = m->ancho, h = m->alto;
-        memset(m, 0, sizeof *m); m->ancho = w; m->alto = h; m->pcb = pcb; m->conectado = true;
+        memset(m, 0, sizeof *m); m->ancho = w; m->alto = h; m->pcb = pcb; m->conectado = true; m->desde = m->uso = gettime(); suceso(S_LLEGO, i, 0);
         return ERR_OK;
     }
     bte_disconnect(pcb);                            /* ya hay cuatro */
     return ERR_OK;
 }
 static s32 al_desconectar(void *arg, struct bte_pcb *pcb, u8 err) {
-    (void)arg; (void)err; Mando *m = de(pcb);
-    if (m) { m->pcb = NULL; m->conectado = m->listo = false; }
+    (void)arg; Mando *m = de(pcb);
+    if (m) { suceso(S_CORTE, m - mandos, err); m->pcb = NULL; m->conectado = m->listo = false; }
     return ERR_OK;
 }
-static s32 al_terminar(s32 r, void *u) { (void)u; if (r < 0) SYS_Report("mando: el Bluetooth contesto %d\n", (int)r); etapa_lista = true; return ERR_OK; }
+static s32 al_terminar(s32 r, void *u) { (void)u; if (r < 0) suceso(S_BT, etapa, r); etapa_lista = true; return ERR_OK; }
 
 /* La barra sensora tiene un interruptor en el chip principal (wiibrew.org/wiki/Hardware/Hollywood_GPIOs). */
 static void barra(bool si) {
@@ -118,7 +136,7 @@ static void bluetooth(void) {
         case 0: BTE_InitCore(al_terminar); break;
         case 1: BTE_ReadStoredLinkKey(claves, 16, al_terminar); break;       /* con que se reconocen los mandos */
         case 2: anotar_conocidos(); registrado = true; BTE_InitSub(al_terminar); break;   /* recien ahora pueden llamar */
-        case 3: SYS_Report("mando: Bluetooth listo, %d conocidos\n", cuantos); break;
+        case 3: suceso(S_CONOCIDOS, 0, cuantos); break;
     }
 }
 static s32 al_salir(s32 final) { if (!final) WPAD_Shutdown(); return 1; }
@@ -126,7 +144,7 @@ static sys_resetinfo salida = {{NULL, NULL}, al_salir, 127};
 
 s32 WPAD_Init(void) {
     if (iniciado) return WPAD_ERR_NONE;
-    iniciado = true; etapa = 0; etapa_lista = true; registrado = false;
+    iniciado = true; arranque = gettime(); etapa = 0; etapa_lista = true; registrado = false;
     for (int i = 0; i < MANDOS; i++) { memset(&mandos[i], 0, sizeof mandos[i]); mandos[i].ancho = 640; mandos[i].alto = 480; }
     barra(true); BTE_Init();
     static bool anotada; if (!anotada) { SYS_RegisterResetFunc(&salida); anotada = true; }
@@ -158,21 +176,21 @@ static void contestado(Mando *m) {
     int p = m->paso;
     if (p == P_ESTADO) {
         m->era_accesorio = m->estado & 2;
-        if (!m->era_accesorio) { m->d.exp.type = WPAD_EXP_NONE; ir_a(m, P_FORMATO); return; }
+        if (!m->era_accesorio) { if (m->d.exp.type != WPAD_EXP_NONE) suceso(S_SIN, m - mandos, 0); m->d.exp.type = WPAD_EXP_NONE; ir_a(m, P_FORMATO); return; }
     }
     if (p >= P_ACCESORIO && p <= P_QUIEN) {
         if (m->error) {                             /* recien enchufado puede fallar el contacto */
-            if (++m->intentos > INTENTOS) { m->d.exp.type = WPAD_EXP_NONE; ir_a(m, P_FORMATO); }
+            if (++m->intentos > INTENTOS) { suceso(S_MUDO, m - mandos, 100 + p); m->d.exp.type = WPAD_EXP_NONE; ir_a(m, P_FORMATO); }
             else { int k = m->intentos; ir_a(m, P_ACCESORIO); m->intentos = k; }
             return;
         }
         if (p == P_QUIEN) {
             static const u8 nunchuk[4] = {0xa4, 0x20, 0, 0};
             m->d.exp.type = memcmp(m->leido + 2, nunchuk, 4) ? WPAD_EXP_NONE : WPAD_EXP_NUNCHUK;
-            m->centrado = false;
+            m->centrado = false; suceso(m->d.exp.type == WPAD_EXP_NUNCHUK ? S_NUNCHUK : S_OTRO, m - mandos, m->leido[4] << 8 | m->leido[5]);
         }
     }
-    if (p == P_FORMATO) { m->listo = true; m->hay = false; }
+    if (p == P_FORMATO) { if (!m->listo) suceso(S_LISTO, m - mandos, ticks_to_millisecs(gettime() - m->desde)); m->listo = true; m->ultimo = 0; m->hay = false; }
     int k = p >= P_ACCESORIO && p < P_QUIEN ? m->intentos : 0;
     ir_a(m, p + 1); m->intentos = k;
 }
@@ -188,11 +206,12 @@ static void conversar(Mando *m, int cual) {
     if (m->mandado) {
         if (m->contesto == p->informe) { contestado(m); if (m->paso == P_LISTO) return; p = &pasos[m->paso]; }
         else if (!vencio(m->cuando, REINTENTO)) return;
-        else if (++m->intentos > INTENTOS) { if (m->paso == P_FORMATO || m->paso == P_ESTADO) ir_a(m, 0); else { ir_a(m, m->paso < P_ESTADO ? m->paso + 1 : P_FORMATO); } p = &pasos[m->paso]; }
+        else if (m->paso == P_FORMATO && m->hay) { contestado(m); return; }      /* no confirmo el pedido, pero ya manda informes */
+        else if (++m->intentos > INTENTOS) { suceso(S_MUDO, cual, m->paso); if (m->paso == P_FORMATO || m->paso == P_ESTADO) ir_a(m, 0); else { ir_a(m, m->paso < P_ESTADO ? m->paso + 1 : P_FORMATO); } p = &pasos[m->paso]; }
     }
     u8 b[21]; memcpy(b, p->datos, sizeof b);
     if (p->informe == LUCES) b[0] = 0x10 << cual;
-    if (p->informe != LEER && p->informe != ESTADO) b[0] |= 2;     /* que avise que lo recibio */
+    if (p->informe != LEER && p->informe != ESTADO && p->informe != ESCRIBIR) b[0] |= 2;     /* que avise que lo recibio; una escritura avisa siempre */
     if (p->informe == ESTADO) m->cambio = false;
     m->contesto = 0; m->mandado = true; m->cuando = gettime();
     mandar(m, p->informe, b, p->largo);
@@ -211,42 +230,16 @@ static void palanca(Mando *m, const u8 *e) {
     float g = atan2f(x, y) * (180 / (float)M_PI), l = sqrtf(x * x + y * y);
     m->d.exp.nunchuk.js.ang = g < 0 ? g + 360 : g; m->d.exp.nunchuk.js.mag = l > 1 ? 1 : l;
 }
-/* La camara ve las dos luces de la barra; el puntero sale del punto medio. El giro del mando se corrige con la
- * inclinacion que mide el acelerometro. Si se ve una sola luz, la otra se supone donde estaba respecto de ella. */
-static void puntero(Mando *m, const u8 *b) {
-    const u8 *q = b + 5; float x[4], y[4]; int n = 0;
-    float ax = b[2] - 128, az = b[4] - 128, l = sqrtf(ax * ax + az * az), s = 0, c = 1;
-    if (l > 8) { s = ax / l; c = az / l; }
-    for (int i = 0; i < 4; i++) {
-        const u8 *t = q + i / 2 * 5; int k = i & 1 ? 3 : 0, alto = i & 1 ? t[2] & 15 : t[2] >> 4;
-        int px = t[k] | (alto & 3) << 8, py = t[k + 1] | (alto >> 2) << 8;
-        if (py >= 768) continue;                    /* lugar vacio */
-        float dx = 511.5f - px, dy = py - 383.5f;   /* visto desde la pantalla, con el centro en cero */
-        x[n] = dx * c - dy * s; y[n] = dx * s + dy * c; n++;
+/* Pasa al puntero todos los informes que llegaron desde el cuadro anterior, cada uno con su tiempo. */
+static void puntero(Mando *m) {
+    for (;;) {
+        u8 b[21]; u64 t; u32 l = IRQ_Disable();
+        if (m->vistos == m->puestos) { IRQ_Restore(l); break; }
+        if (m->puestos - m->vistos > COLA) m->vistos = m->puestos - COLA;
+        memcpy(b, m->cola[m->vistos % COLA].b, sizeof b); t = m->cola[m->vistos % COLA].t; m->vistos++; IRQ_Restore(l);
+        sv_puntero(&m->puntero, b, m->anterior ? ticks_to_microsecs(t - m->anterior) / 1e6f : .01f); m->anterior = t;
     }
-    float mx, my;
-    if (n >= 2) {
-        int i = 0, j = 1; float mejor = 1e9f;       /* con reflejos de mas, el par mas horizontal y separado */
-        for (int u = 0; u < n; u++) for (int v = u + 1; v < n; v++) {
-            float w = fabsf(y[u] - y[v]) * 4 - fabsf(x[u] - x[v]);
-            if (w < mejor) { mejor = w; i = u; j = v; }
-        }
-        if (x[i] > x[j]) { int k = i; i = j; j = k; }
-        m->sx = x[j] - x[i]; m->sy = y[j] - y[i]; m->hubo = true;
-        mx = (x[i] + x[j]) / 2; my = (y[i] + y[j]) / 2;
-    } else if (n == 1 && m->hubo) {
-        float ix = x[0] + m->sx / 2, iy = y[0] + m->sy / 2, dx = x[0] - m->sx / 2, dy = y[0] - m->sy / 2;
-        bool izq = hypotf(ix - m->px, iy - m->py) < hypotf(dx - m->px, dy - m->py);
-        mx = izq ? ix : dx; my = izq ? iy : dy;
-    } else {
-        if (++m->perdido > 5) { m->perdido = 5; m->d.ir.valid = 0; m->hubo = false; }
-        return;
-    }
-    m->perdido = 0;
-    if (!m->d.ir.valid) { m->px = mx; m->py = my; }
-    float d = hypotf(mx - m->px, my - m->py), k = d > 24 ? 1 : .35f + d * .027f;    /* quieto, suaviza el temblor */
-    m->px += (mx - m->px) * k; m->py += (my - m->py) * k;
-    m->d.ir.valid = 1;
+    m->d.ir.valid = m->puntero.valido;
 }
 static void traducir(Mando *m) {
     u8 b[21]; u32 l = IRQ_Disable(); bool hay = m->hay; memcpy(b, m->crudo, sizeof b); m->hay = false; IRQ_Restore(l);
@@ -261,12 +254,12 @@ static void traducir(Mando *m) {
                 h |= (e[5] & 1 ? 0 : WPAD_NUNCHUK_BUTTON_Z) | (e[5] & 2 ? 0 : WPAD_NUNCHUK_BUTTON_C);
             } else h |= antes & (WPAD_NUNCHUK_BUTTON_Z | WPAD_NUNCHUK_BUTTON_C);
         }
-        m->d.btns_h = h; puntero(m, b);
+        m->d.btns_h = h; puntero(m);
     }
     if (m->d.exp.type != WPAD_EXP_NUNCHUK) { m->d.btns_h &= ~(WPAD_NUNCHUK_BUTTON_Z | WPAD_NUNCHUK_BUTTON_C); m->d.exp.nunchuk.js = (SvPalanca){0, 0}; }
     m->d.btns_d = m->d.btns_h & ~antes; m->d.btns_u = antes & ~m->d.btns_h;
     /* Se usa la parte central de lo que ve la camara, para llegar a los bordes sin perder las luces. */
-    m->d.ir.x = (m->px / 640 + .5f) * m->ancho; m->d.ir.y = ((m->py + (barra_arriba ? -BARRA : BARRA)) / 480 + .5f) * m->alto;
+    m->d.ir.x = (m->puntero.px / 640 + .5f) * m->ancho; m->d.ir.y = ((m->puntero.py + (barra_arriba ? -BARRA : BARRA)) / 480 + .5f) * m->alto;
 }
 s32 WPAD_ScanPads(void) {
     if (!iniciado) return 0;
@@ -276,7 +269,11 @@ s32 WPAD_ScanPads(void) {
         Mando *m = &mandos[i];
         if (!m->pcb) { memset(&m->d, 0, sizeof m->d); continue; }
         conversar(m, i);
-        if (m->listo) { traducir(m); n++; }
+        if (m->listo) {
+            traducir(m); n++;
+            if (m->d.btns_h || m->d.exp.nunchuk.js.mag > .3f) m->uso = gettime();
+            else if (vencio(m->uso, DORMIR * 1000)) { suceso(S_DORMIR, i, 0); m->uso = gettime(); bte_disconnect(m->pcb); }
+        }
     }
     return n;
 }
@@ -292,3 +289,12 @@ s32 WPAD_SetVRes(s32 c, u32 w, u32 h) { for (int i = 0; i < MANDOS; i++) if (c =
 s32 WPAD_Rumble(s32 i, int si) { if (i < 0 || i >= MANDOS || !mandos[i].pcb) return WPAD_ERR_NO_CONTROLLER; mandos[i].vibra_pedido = si && motor; return 0; }
 u32 WPAD_ButtonsDown(int i) { return i < 0 || i >= MANDOS ? 0 : mandos[i].d.btns_d; }
 WPADData *WPAD_Data(int i) { return &mandos[i < 0 || i >= MANDOS ? 0 : i].d; }
+int WPAD_Suceso(char *t, int n) {
+    u32 l = IRQ_Disable(); bool hay = s_saco != s_puso; typeof(sucesos[0]) s = sucesos[s_saco % 64]; if (hay) s_saco++; IRQ_Restore(l);
+    if (!hay) return 0;
+    static const char *const que[] = {"se conecto", "listo, tardo (ms)", "se desconecto, motivo", "Nunchuk puesto", "Nunchuk sacado", "accesorio que no se lee", "no contesta el paso", "se apaga por falta de uso", "Bluetooth: error", "Bluetooth listo, mandos conocidos"};
+    if (s.que >= S_BT) snprintf(t, n, "%u.%03u s  %s %d (%d)", (unsigned)s.ms / 1000, (unsigned)s.ms % 1000, que[s.que], s.dato, s.cual);
+    else snprintf(t, n, "%u.%03u s  mando %d: %s %d", (unsigned)s.ms / 1000, (unsigned)s.ms % 1000, s.cual + 1, que[s.que], s.dato);
+    return 1;
+}
+void WPAD_Cuenta(s32 i, u32 *informes, u32 *hueco) { Mando *m = &mandos[i & 3]; u32 l = IRQ_Disable(); *informes = m->informes; *hueco = m->hueco; m->informes = m->hueco = 0; IRQ_Restore(l); }

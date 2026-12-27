@@ -4,6 +4,7 @@
 #pragma once
 #ifdef SVWII_WIIUSE
 #include <wiiuse/wpad.h>
+#define SVWII_SIN_SUCESOS
 #elif !defined SVWII_SIN_WIIMOTE
 #include "svwii_wiimote.h"
 #else
@@ -33,4 +34,5 @@ static inline s32 WPAD_Rumble(s32 c, int s) { (void)c; (void)s; return 0; }
 static inline u32 WPAD_ButtonsDown(int c) { (void)c; return 0; }
 static inline WPADData *WPAD_Data(int c) { (void)c; static WPADData d; return &d; }
 static inline void WPAD_SetPowerButtonCallback(void (*f)(s32)) { (void)f; }
+#define SVWII_SIN_SUCESOS
 #endif

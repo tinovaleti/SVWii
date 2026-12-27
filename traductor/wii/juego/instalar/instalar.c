@@ -15,7 +15,6 @@
 
 #define SALIDA "sd:/svwii"
 #define DIARIO SALIDA "/instalador.txt"
-#define PROPIO "sd:/apps/svwii/propio"
 #define VERSION 2
 #define PROBADA "1.6.15"
 char error_texto[256];
@@ -147,7 +146,7 @@ static int escribir_lista(void) {
 void instalar(void) {
     WPAD_Init(); PAD_Init(); SYS_SetPowerCallback(al_apagar); WPAD_SetPowerButtonCallback(al_apagar_mando); SYS_SetResetCallback(al_reset);
     titulo(); printf("  Revisando la tarjeta SD...\n"); fflush(stdout);
-    if (largo(PROPIO, "Cambios.dll") <= 0 || largo(PROPIO, "Nucleo.dll") <= 0) { titulo(); printf("  Falta la carpeta apps/svwii/propio, que viene con este programa.\n"); cerrar_con("31;1", "Copia de nuevo la carpeta apps/svwii entera a la SD."); }
+    if (largo(PROPIO, "Cambios.dll") <= 0 || largo(PROPIO, "Nucleo.dll") <= 0) { titulo(); printf("  Falta la carpeta apps/" CARPETA "/propio, que viene con este programa.\n"); cerrar_con("31;1", "Copia de nuevo la carpeta apps/" CARPETA " entera a la SD."); }
     if (!buscar()) {
         titulo();
         if (parecida[0]) printf("  Encontre %s,\n  pero falta: %s\n\n", parecida, falta);

@@ -5,11 +5,14 @@
 #include <ogc/lwp_watchdog.h>
 #include <stdio.h>
 #define BOT_RUTA "sd:/svwii/botones.cfg"
+#define BOT_PANTALLA "sd:/svwii/pantalla.cfg"
 extern u8 console_font_8x16[];
 extern bool dnd_wii_sd_mount(void) __attribute__((weak));
 extern uint8_t dnd_jugando_solo(void) __attribute__((weak));
 
 static uint32_t bot_ms(void) { return (uint32_t)ticks_to_millisecs(gettime()); }
+static uint8_t bot_margen_antes[2] = {255, 255};
+static void bot_recorte(int w, int h);
 static bool bot_abierta(int p) { return bot_pantallas[p].open; }
 static void bot_cargar(void) {
     static bool done; if (done) return; done = true;
@@ -18,6 +21,9 @@ static void bot_cargar(void) {
     FILE *in = fopen(BOT_RUTA, "rb");
     if (in) { n = fread(&f, 1, sizeof f, in); if (n == sizeof f && fgetc(in) != EOF) n = 0; fclose(in); }
     bot_leer(bot_mapas, &f, n);
+    int v, h; in = fopen(BOT_PANTALLA, "r"); if (!in) return;
+    if (fscanf(in, "%d %d", &v, &h) == 2 && v >= 0 && v < BOT_MARGENES && h >= 0 && h < BOT_MARGENES) { bot_margen[0] = v; bot_margen[1] = h; }
+    fclose(in); memcpy(bot_margen_antes, bot_margen, 2);
 }
 static void bot_guardar(void) {
     BotArchivo f; bot_armar(&f, bot_mapas);
@@ -25,7 +31,9 @@ static void bot_guardar(void) {
     if (!out) return;                       /* sin tarjeta vale igual hasta apagar */
     fwrite(&f, 1, sizeof f, out); fclose(out);
 }
-static void bot_cerrada(int p) { if (memcmp(&bot_pantallas[p].was, &bot_mapas[p], sizeof(BotMapa))) bot_guardar(); }
+static void bot_cerrada(int p) {
+    if (memcmp(bot_margen, bot_margen_antes, 2)) { FILE *out = fopen(BOT_PANTALLA, "w"); if (out) { fprintf(out, "%d %d\n", bot_margen[0], bot_margen[1]); fclose(out); memcpy(bot_margen_antes, bot_margen, 2); } }
+    if (memcmp(&bot_pantallas[p].was, &bot_mapas[p], sizeof(BotMapa))) bot_guardar(); }
 static uint32_t bot_mando(int p, int attached, uint32_t held, float stick) {
     bot_cargar();
     BotPantalla *s = &bot_pantallas[p];
@@ -84,9 +92,9 @@ static void bot_texto(float x, float y, float sx, float sy, u32 rgba, const char
 /* Tapa entera la parte de pantalla de ese jugador: (x, w) en pixeles, con 36 letras por renglon. */
 static void bot_panel(int p, float x, float w, float h, bool side) {
     const BotPantalla *s = &bot_pantallas[p];
-    float sx = side ? 1 : 2, sy = 1.5f, line = 25, left = x + (w - 36 * 8 * sx) / 2, y = (h - 17 * line) / 2;
+    float sx = side ? 1 : w > 600 ? 2 : (w - 24) / 288, line = h / 18.5f > 25 ? 25 : h / 18.5f, sy = line / 17, left = x + (w - 36 * 8 * sx) / 2, y = (h - 17.75f * line) / 2;
     char text[96];
-    bot_caja(x, 0, w, h, 0x18202cff);
+    bot_caja(x, 0, w, h, 0x5ab4ffff); bot_caja(x + 3, 3, w - 6, h - 6, 0x18202cff);      /* el borde muestra si la tele recorta */
     snprintf(text, sizeof text, "BOTONES DEL JUGADOR %d", p + 1);
     bot_texto(left, y, sx, sy, 0xffd880ff, text); y += line;
     bot_texto(left, y, sx, sy, 0x9fb4ccff, s->nun ? "Con Wiimote y Nunchuk" : "Con el Wiimote solo, acostado"); y += line * 1.25f;
@@ -102,6 +110,7 @@ static void bot_panel(int p, float x, float w, float h, bool side) {
             } else bot_valor(&bot_mapas[p], s->nun, i + 1, text, sizeof text);
             bot_texto(left + 19 * 8 * sx, y, sx, sy, here ? 0xffffffff : 0xffd880ff, text);
         }
+        if (i == BOT_ALTO || i == BOT_ANCHO) { snprintf(text, sizeof text, "%d de %d", bot_margen[i - BOT_ALTO], BOT_MARGENES - 1); bot_texto(left + 23 * 8 * sx, y, sx, sy, here ? 0xffffffff : 0xffd880ff, text); }
         y += line;
     }
     y += line * .25f;
@@ -116,7 +125,7 @@ static bool bot_dibujar(int w, int h) {
         if (!bot_pantallas[p].open) continue;
         if (!any) {
             Mtx id; guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
-            GX_SetNumTevStages(1); GX_SetScissor(0, 0, w, h);
+            GX_SetNumTevStages(1); bot_recorte(w, h);
             GX_SetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_CLEAR);
             bot_letras_armar();
             GXTexObj obj; GX_InitTexObj(&obj, bot_letras, 128, 128, GX_TF_I4, GX_CLAMP, GX_CLAMP, GX_FALSE);

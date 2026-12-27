@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>SVWii de a varios (no oficial)</name>
+  <version>0.2</version>
+  <short_description>Pantalla dividida y juego con una PC, con tu propia copia</short_description>
+  <long_description>Programa no oficial y experimental para jugar de a dos en la misma Wii o entrar por la red local a la granja de una PC. No trae archivos del juego: la primera vez convierte la copia que cada persona pone en su SD.</long_description>
+</app>

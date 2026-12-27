@@ -30,6 +30,8 @@ s32 WPAD_SetVRes(s32 mando, u32 ancho, u32 alto);
 s32 WPAD_Rumble(s32 mando, int si);
 u32 WPAD_ButtonsDown(int mando);
 WPADData *WPAD_Data(int mando);
+int WPAD_Suceso(char *texto, int largo);   /* saca un suceso para el registro; 0 si no hay */
+void WPAD_Cuenta(s32 mando, u32 *informes, u32 *hueco);      /* informes desde la ultima vez y la espera mas larga, en ms */
 void WPAD_Shutdown(void);           /* tambien se llama sola al salir del programa */
 static inline s32 WPAD_SetDataFormat(s32 c, s32 f) { (void)c; (void)f; return 0; }            /* siempre manda todo */
 static inline void WPAD_SetPowerButtonCallback(void (*f)(s32)) { (void)f; }                   /* falta: apagar la consola desde el mando */

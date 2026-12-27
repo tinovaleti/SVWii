@@ -10,5 +10,7 @@ bash traductor/nucleo/biblioteca.sh
 python3 traductor/source/monton.py nativo/source/managed_runtime.c sal/monton.c
 for r in libogc2 libfat; do v=$LIBOGC2; [ $r = libogc2 ] || v=$LIBFAT; [ -d sal/$r ] || { git clone -q https://github.com/extremscorner/$r sal/$r; git -C sal/$r checkout -q $v; }; done
 docker run --rm -e WIIMOTE -v "$R":/r devkitpro/devkitppc bash /r/traductor/wii/juego/en-docker.sh
-case $WIIMOTE in 1) S=sal/svwii-sd ;; 0) S=sal/svwii-sd-gamecube ;; *) S=sal/svwii-sd-$WIIMOTE-no-repartir ;; esac; rm -rf "$S"; mkdir -p $S/apps/svwii/propio; cp sal/wii-$WIIMOTE/boot.dol paquete/meta.xml $S/apps/svwii/; cp sal/propio/*.dll $S/apps/svwii/propio/; cp LICENSE LICENCIAS.md CREDITOS.md $S/; cp -r licencias $S/
+case $WIIMOTE in 1) S=sal/svwii-sd ;; 0) S=sal/svwii-sd-gamecube ;; *) S=sal/svwii-sd-$WIIMOTE-no-repartir ;; esac; rm -rf "$S"; mkdir -p $S/apps
+for v in "" -varios; do A=$S/apps/svwii$v; mkdir -p $A/propio; cp sal/wii-$WIIMOTE$v/boot.dol $A/; cp paquete/meta$v.xml $A/meta.xml; cp sal/propio$v/*.dll $A/propio/; done
+cp LICENSE LICENCIAS.md CREDITOS.md $S/; cp -r licencias $S/
 echo "Listo: $S"

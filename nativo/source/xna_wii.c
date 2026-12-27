@@ -10,7 +10,6 @@
 #include <gccore.h>
 #include <ogc/lwp_watchdog.h>
 #include "svwii_mandos.h"
-#include "dnd_wii_busy.h"
 #include "dnd_wii_pad.h"
 #endif
 
@@ -39,6 +38,7 @@ typedef struct {
     int block_bytes, owned;
     char *name;            /* archivo de la SD del que salio: el bloque se puede soltar y volver a leer */
     int used;              /* ultimo cuadro en que hizo falta */
+    int letters;           /* tipo de letra: se dibuja achicado y pide otro cuidado */
     int32_t *at, *seen;    /* por paginas: lugar de cada una en el archivo (y el final), y ultimo cuadro en que hizo falta */
 } Tex;
 #define PAGED_BYTES 65536u /* las imagenes de la SD mas grandes que esto se leen por paginas */
@@ -60,6 +60,8 @@ static int align4(int v) { return (v + 3) & ~3; }
 static void *image_memory(size_t bytes);
 static void flush_quads(void);
 #ifdef GEKKO
+/* La tele recorta los bordes: en la pantalla se dibuja dentro de un margen negro, que se elige en la pantalla de botones. */
+static int edge_x, edge_y;
 static void gpu_wait(void);
 #endif
 static void forget_image(int id);
@@ -232,8 +234,13 @@ int dnd_xna_texture_create(int w, int h, int target) {
     Tex *t = &textures[id];
     t->w = t->pw = w; t->h = t->ph = h; t->target = target;
     if (target) {          /* no puede superar la memoria de imagen de GX */
-        if (t->pw > efb_w) t->pw = efb_w;
-        if (t->ph > efb_h) t->ph = efb_h;
+#ifdef GEKKO
+        const int most_w = efb_w - 2 * edge_x, most_h = efb_h - 2 * edge_y;      /* igual que la pantalla: al pasarla no se vuelve a achicar */
+#else
+        const int most_w = efb_w, most_h = efb_h;
+#endif
+        if (t->pw > most_w) t->pw = most_w;
+        if (t->ph > most_h) t->ph = most_h;
         t->pw = align4(t->pw); t->ph = align4(t->ph);
     }
     if (!new_pages(t)) { make_room(); t = &textures[id]; if (!new_pages(t)) return 0; }
@@ -400,7 +407,7 @@ static int load_paged(const char *name) {
     if (id < 0) { free(kinds); return 0; }
     Tex *t = &textures[id];
     *t = (Tex){.w = w, .h = h, .pw = w, .ph = h, .cols = cols, .rows = rows, .side = side, .block_bytes = size, .owned = 1, .used = frames};
-    t->page = calloc(count, sizeof *t->page); t->kind = malloc(count); t->at = malloc((count + 1) * sizeof *t->at); t->seen = calloc(count, sizeof *t->seen); t->name = strdup(name);
+    t->page = calloc(count, sizeof *t->page); t->kind = malloc(count); t->at = malloc((count + 1) * sizeof *t->at); t->seen = calloc(count, sizeof *t->seen); t->name = strdup(name); t->letters = strstr(name, "Fonts/") != NULL;
     ok = t->page && t->kind && t->at && t->seen && t->name;
     uint32_t at = (16 + count * 4 + 31) & ~31u;
     for (int i = 0; ok && i < count; i++) {
@@ -430,6 +437,7 @@ int dnd_xna_texture_load(DndString *name) {
     t->page = calloc(count, sizeof *t->page); t->kind = malloc(count);
     bool ok = t->page && t->kind;
     if (owned) { texture_bytes += size; t->name = strdup(path); }
+    t->letters = strstr(path, "Fonts/") != NULL;
     t->used = frames;
     last_loaded = size;
     for (int i = 0; ok && i < count; i++) {
@@ -495,7 +503,7 @@ void dnd_xna_texture_get(int id, int x, int y, int w, int h, DndArray *out, int 
 /* ---- Salida: GX en la consola, contadores en PC ---- */
 #ifdef GEKKO
 static void *xfb[2];
-void *dnd_xna_screen(void) { busy_stop(); return xfb[0]; }
+void *dnd_xna_screen(void) { return xfb[0]; }
 static int fb;
 static GXRModeObj *mode;
 static uint16_t *screen_copy;      /* pantalla a medio dibujar mientras se dibuja en una textura */
@@ -512,12 +520,23 @@ static void *low_memory(uint32_t bytes) {
     return p;
 }
 /* La placa puede no contestar nunca. En vez de esperarla para siempre, a los dos segundos se la reinicia: se pierde ese cuadro y el juego sigue. */
-static volatile bool gpu_done; static lwpq_t gpu_queue = LWP_TQUEUE_NULL; static uint8_t *gpu_fifo;
+void dnd_xna_hang(const char *report) __attribute__((weak));
+static volatile bool gpu_done; static lwpq_t gpu_queue = LWP_TQUEUE_NULL; static uint8_t *gpu_fifo; static int gpu_hangs;
 #define FIFO_BYTES (256 * 1024)      /* lo mismo aparta main.c */
 static void set_size(int w, int h);
 static void gpu_state(void);
 static void gpu_finished(void) { gpu_done = true; LWP_ThreadBroadcast(gpu_queue); }
 static void gpu_recover(void) {
+    vu16 *cp = (vu16 *)0xCC000000; vu32 *pi = (vu32 *)0xCC003000; gpu_hangs++;
+    #define PAIR(n) ((u32)cp[(n) + 1] << 16 | cp[n])
+    const u32 status = cp[0], control = cp[1], space = PAIR(24), wrote = PAIR(26), at = PAIR(28), cpu = pi[5];
+    if (dnd_xna_hang && gpu_hangs <= 20) {
+        static char b[900]; int k = snprintf(b, sizeof b, "   placa colgada %d: cuadro %d, estado %04x control %04x, lista %p, faltan %u, escribe %08x (procesador %08x), lee %08x, dibujos %d, destino %d, ordenes:",
+            gpu_hangs, frames, (unsigned)status, (unsigned)control, gpu_fifo, (unsigned)space, (unsigned)wrote, (unsigned)cpu, (unsigned)at, stat_quads, target_id);
+        const u32 base = MEM_VIRTUAL_TO_PHYSICAL(gpu_fifo), off = (at & ~3u) - base;
+        if (off < FIFO_BYTES) for (int i = -24; i < 16 && k < (int)sizeof b - 12; i++) k += snprintf(b + k, sizeof b - k, "%s%08x", i ? " " : " | ", (unsigned)((vu32 *)MEM_K0_TO_K1(gpu_fifo))[(off / 4 + i) & (FIFO_BYTES / 4 - 1)]);
+        dnd_xna_hang(b);
+    }
     GX_AbortFrame(); GX_SetDrawDoneCallback(gpu_finished); gpu_state();
     for (int i = 0; i < texture_cap; i++) textures[i].unread = 0;
 }
@@ -535,10 +554,12 @@ static void gpu_wait(void) {
     if (hung) gpu_recover();
 }
 
-static int out_w(void) { return target_id ? textures[target_id - 1].pw : efb_w; }
-static int out_h(void) { return target_id ? textures[target_id - 1].ph : efb_h; }
+static int out_w(void) { return target_id ? textures[target_id - 1].pw : efb_w - 2 * edge_x; }
+static int out_h(void) { return target_id ? textures[target_id - 1].ph : efb_h - 2 * edge_y; }
+static void set_scissor(int x, int y, int w, int h) { GX_SetScissor(x + (target_id ? 0 : edge_x), y + (target_id ? 0 : edge_y), w, h); }
+static void bot_recorte(int w, int h) { set_scissor(0, 0, w, h); }
 static void set_size(int w, int h) {
-    GX_SetViewport(0, 0, w, h, 0, 1);
+    GX_SetViewport(target_id ? 0 : edge_x, target_id ? 0 : edge_y, w, h, 0, 1);
     Mtx44 proj;
     guOrtho(proj, 0, h, 0, w, 0, 1);
     GX_LoadProjectionMtx(proj, GX_ORTHOGRAPHIC);
@@ -599,17 +620,18 @@ static void gx_setup(void) {
     void *fifo = gpu_fifo;
     memset(fifo, 0, FIFO_BYTES); DCFlushRange(fifo, FIFO_BYTES);      /* si quedara algo en la cache, despues pisaria ordenes */
     GX_Init(fifo, FIFO_BYTES); GX_SetDrawDoneCallback(gpu_finished);
-    gpu_state();
+    bot_cargar();
+    edge_x = bot_margen[1] * 8; edge_y = bot_margen[0] * 8; gpu_state();
     screen_copy = memalign(32, efb_w * efb_h * 2); DCInvalidateRange(screen_copy, efb_w * efb_h * 2);
     WPAD_Init();
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     ready = true;
-    busy_init(); busy_shown(xfb[0], mode->fbWidth, mode->xfbHeight);
+
 }
 
 /* Copia lo dibujado (memoria interna de GX) a una textura. */
 static void copy_out(void *to, int w, int h, u32 format) {
-    GX_SetTexCopySrc(0, 0, w, h);
+    GX_SetTexCopySrc(target_id ? 0 : edge_x, target_id ? 0 : edge_y, w, h);
     GX_SetTexCopyDst(w, h, format, GX_FALSE);
     GX_SetCopyFilter(GX_FALSE, NULL, GX_FALSE, NULL);
     GX_CopyTex(to, GX_FALSE);
@@ -622,7 +644,7 @@ static void plain_state(void) {
     guMtxIdentity(id);
     GX_LoadPosMtxImm(id, GX_PNMTX0);
     GX_SetNumTevStages(1);
-    GX_SetScissor(0, 0, out_w(), out_h());
+    set_scissor(0, 0, out_w(), out_h());
 }
 static void quad(int w, int h, u32 rgba) {
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
@@ -657,7 +679,26 @@ static void fill(uint32_t abgr) {
     quad(out_w(), out_h(), __builtin_bswap32(abgr));
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
 }
-static void apply_scissor(int x0, int y0, int x1, int y1) { GX_SetScissor(x0, y0, x1 - x0, y1 - y0); }
+/* Pinta de negro el margen. Las texturas en las que dibuja el juego (la de las luces va en negativo) se arman desde la
+ * esquina de la memoria de imagen y ahi quedaban restos, a la vista alrededor de la pantalla. */
+static void margen_negro(void) {
+    if (target_id || (!edge_x && !edge_y)) return;
+    const int w = efb_w, h = efb_h, box[4][4] = {{0, 0, w, edge_y}, {0, h - edge_y, w, h}, {0, edge_y, edge_x, h - edge_y}, {w - edge_x, edge_y, w, h - edge_y}};
+    Mtx44 proj; Mtx id;
+    GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR); GX_SetNumTevStages(1);
+    GX_SetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_COPY);
+    guMtxIdentity(id); GX_LoadPosMtxImm(id, GX_PNMTX0);
+    GX_SetScissor(0, 0, w, h); GX_SetViewport(0, 0, w, h, 0, 1);
+    guOrtho(proj, 0, h, 0, w, 0, 1); GX_LoadProjectionMtx(proj, GX_ORTHOGRAPHIC);
+    GX_Begin(GX_QUADS, GX_VTXFMT0, 16);
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) {
+        GX_Position2f32(box[i][k == 1 || k == 2 ? 2 : 0], box[i][k >= 2 ? 3 : 1]); GX_Color1u32(0x000000ff); GX_TexCoord2f32(0, 0);
+    }
+    GX_End();
+    GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+    set_size(out_w(), out_h()); set_scissor(0, 0, out_w(), out_h());
+}
+static void apply_scissor(int x0, int y0, int x1, int y1) { set_scissor(x0, y0, x1 - x0, y1 - y0); }
 
 static u8 factor(int f, int source) {
     switch (f) {
@@ -674,13 +715,14 @@ static u8 factor(int f, int source) {
         default: return GX_BL_ONE;
     }
 }
-static int linear, wrap_mode;
+static int linear, wrap_mode, squared;
 static void apply_state(int state, const float *m) {
     int src = state & 15, dst = state >> 4 & 15, fn = state >> 8 & 3;
     linear = state >> 12 & 1;
     /* GX resta sin factores: destino menos origen. */
     if (fn == 2) GX_SetBlendMode(GX_BM_SUBTRACT, GX_BL_ONE, GX_BL_ONE, GX_LO_CLEAR);
     else GX_SetBlendMode(GX_BM_BLEND, factor(src, 1), factor(dst, 0), GX_LO_CLEAR);
+    squared = src == 2;
     if (src == 2) {        /* origen multiplicado por si mismo */
         GX_SetNumTevStages(2);
         GX_SetTevOrder(GX_TEVSTAGE1, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
@@ -689,11 +731,10 @@ static void apply_state(int state, const float *m) {
         GX_SetTevAlphaIn(GX_TEVSTAGE1, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
         GX_SetTevAlphaOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     } else GX_SetNumTevStages(1);
-    float kx = (float)out_w() / logical_w, ky = (float)out_h() / logical_h;
-    Mtx p = {{m[0] * kx, m[2] * kx, 0, (m[4] + view[0]) * kx}, {m[1] * ky, m[3] * ky, 0, (m[5] + view[1]) * ky}, {0, 0, 1, 0}};
+    (void)m; Mtx p; guMtxIdentity(p);      /* sprite() ya entrega puntos de la pantalla */
     GX_LoadPosMtxImm(p, GX_PNMTX0);
 }
-static void bind(const Tex *t, int c, int r) {
+static void bind(const Tex *t, int c, int r, int linear) {
     GXTexObj obj;
     int i = r * t->cols + c, kind = t->kind ? t->kind[i] : RGB_PAGE;
     if (kind == CI4_PAGE || kind == CI8_PAGE) {
@@ -718,7 +759,7 @@ static void fill(uint32_t abgr) {
 static void apply_scissor(int x0, int y0, int x1, int y1) { (void)x0; (void)y0; (void)x1; (void)y1; }
 static float host_m[6];
 static void apply_state(int state, const float *m) { linear = state >> 12 & 1; memcpy(host_m, m, sizeof host_m); }
-static void bind(const Tex *t, int c, int r) { (void)t; (void)c; (void)r; }
+static void bind(const Tex *t, int c, int r, int linear) { (void)linear; (void)t; (void)c; (void)r; }
 static int out_w(void) { return target_id ? textures[target_id - 1].pw : efb_w; }
 static int out_h(void) { return target_id ? textures[target_id - 1].ph : efb_h; }
 #endif
@@ -790,19 +831,19 @@ void dnd_xna_present(void) {
 #endif
     if (frames % 120 == 119) { SYS_Report("cuadros %d: promedio %u us, peor %u us, %d dibujos, imagenes %d KB, releidas %d, libre %u KB\n", frames + 1, total / 120, worst, stat_quads, texture_bytes >> 10, stat_reloads, (unsigned)((SYS_GetArena1Size() + SYS_GetArena2Size()) >> 10)); worst = total = 0; }
 #endif
-    busy_stop();
     bool bot_sigue;
     do {
+    if (edge_x != bot_margen[1] * 8 || edge_y != bot_margen[0] * 8) { edge_x = bot_margen[1] * 8; edge_y = bot_margen[0] * 8; set_size(out_w(), out_h()); }
     bot_sigue = bot_dibujar(out_w(), out_h());
     fb ^= 1;
     GX_SetColorUpdate(GX_TRUE);
+    margen_negro();
     GX_CopyDisp(xfb[fb], GX_TRUE);
     gpu_wait();
     VIDEO_SetNextFramebuffer(xfb[fb]);
     VIDEO_Flush();
     VIDEO_WaitVSync();
     } while (bot_sigue && bot_pausa());
-    busy_shown(xfb[fb], mode->fbWidth, mode->xfbHeight);
 #ifdef DND_TRACE_THROW
     awake = gettime();
 #endif
@@ -811,8 +852,32 @@ void dnd_xna_present(void) {
     last_calls = stat_calls; last_quads = stat_quads; stat_calls = stat_quads = 0;
 }
 
+#ifdef GEKKO
+/* Letras achicadas: cada punto de la tele promedia cuatro lecturas filtradas, para que un trazo de un punto pese lo mismo caiga donde caiga.
+   Suma 3/8 de cada una en vez de 1/4: a la mitad de tamano, lo fino necesita algo mas de fuerza para leerse. */
+static void soft_on(int w, int h) {
+    static const float at[4][2] = {{-.5f, -.35f}, {.5f, -.35f}, {-.5f, .35f}, {.5f, .35f}};
+    GX_SetNumTexGens(4); GX_SetNumTevStages(5);
+    for (int i = 0; i < 4; i++) {
+        Mtx m; guMtxIdentity(m); m[0][3] = at[i][0] / w; m[1][3] = at[i][1] / h; GX_LoadTexMtxImm(m, GX_TEXMTX0 + 3 * i, GX_MTX2x4);
+        GX_SetTexCoordGen(GX_TEXCOORD0 + i, GX_TG_MTX2x4, GX_TG_TEX0, GX_TEXMTX0 + 3 * i);
+        GX_SetTevOrder(GX_TEVSTAGE0 + i, GX_TEXCOORD0 + i, GX_TEXMAP0, GX_COLOR0A0);
+        GX_SetTevKColorSel(GX_TEVSTAGE0 + i, GX_TEV_KCSEL_3_8); GX_SetTevKAlphaSel(GX_TEVSTAGE0 + i, GX_TEV_KASEL_3_8);
+        GX_SetTevColorIn(GX_TEVSTAGE0 + i, GX_CC_ZERO, GX_CC_TEXC, GX_CC_KONST, i ? GX_CC_CPREV : GX_CC_ZERO);
+        GX_SetTevAlphaIn(GX_TEVSTAGE0 + i, GX_CA_ZERO, GX_CA_TEXA, GX_CA_KONST, i ? GX_CA_APREV : GX_CA_ZERO);
+    }
+    GX_SetTevOrder(GX_TEVSTAGE4, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GX_SetTevColorIn(GX_TEVSTAGE4, GX_CC_ZERO, GX_CC_CPREV, GX_CC_RASC, GX_CC_ZERO);
+    GX_SetTevAlphaIn(GX_TEVSTAGE4, GX_CA_ZERO, GX_CA_APREV, GX_CA_RASA, GX_CA_ZERO);
+    for (int i = 0; i < 5; i++) { GX_SetTevColorOp(GX_TEVSTAGE0 + i, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV); GX_SetTevAlphaOp(GX_TEVSTAGE0 + i, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV); }
+}
+static void soft_off(void) {
+    GX_SetNumTexGens(1); GX_SetNumTevStages(1); GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
+    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0); GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
+}
+#endif
 typedef struct { float x, y, u, v; } Corner;
-typedef struct { int tex, page; uint32_t rgba; Corner c[4]; } Quad;
+typedef struct { int tex, page, linear; uint32_t rgba; Corner c[4]; } Quad;
 #define QUADS 1024
 static Quad quads[QUADS];
 
@@ -821,11 +886,12 @@ static void flush_quads(void) {
     flushing = true;
     for (int i = 0; i < nquads;) {
         int j = i;
-        while (j < nquads && quads[j].tex == quads[i].tex && quads[j].page == quads[i].page) j++;
+        while (j < nquads && quads[j].tex == quads[i].tex && quads[j].page == quads[i].page && quads[j].linear == quads[i].linear) j++;
         Tex *t = wake(&textures[quads[i].tex - 1]);
         if (!t || !wake_page(t, quads[i].page)) { i = j; continue; }
-        bind(t, quads[i].page % t->cols, quads[i].page / t->cols);
+        bind(t, quads[i].page % t->cols, quads[i].page / t->cols, quads[i].linear);
 #ifdef GEKKO
+        const bool soft = quads[i].linear == 2; if (soft) soft_on(page_w(t, quads[i].page % t->cols), page_h(t, quads[i].page / t->cols));
         GX_Begin(GX_QUADS, GX_VTXFMT0, (j - i) * 4);
         for (; i < j; i++)
             for (int k = 0; k < 4; k++) {
@@ -834,6 +900,7 @@ static void flush_quads(void) {
                 GX_TexCoord2f32(quads[i].c[k].u, quads[i].c[k].v);
             }
         GX_End();
+        if (soft) soft_off();
 #else
         const float *m = host_m; const Corner *a = &quads[j - 1].c[0], *b = &quads[j - 1].c[2];
         host_box[0] = a->x * m[0] + a->y * m[2] + m[4]; host_box[1] = a->x * m[1] + a->y * m[3] + m[5];
@@ -865,6 +932,35 @@ static int split(float from, float to, int size, int side, int pages, Span *out,
 }
 
 static float place[6];      /* lleva del juego a la pantalla, en puntos de la tele */
+#ifdef GEKKO
+/* El juego dibuja en 1280x720 y la tele tiene la mitad de puntos a lo ancho. Lleva el cuadrado a puntos de la tele y evita dos fallas:
+   - un cuadrado agrandado que termina en medio de un punto lee a veces la imagen vecina, y al moverse se ven lineas entre las baldosas: se lo apoya en puntos enteros.
+   - uno achicado se saltea columnas enteras, y las letras finas desaparecen: se promedia, sin salir del recorte (las letras, con soft_on). `w` y `h`: pagina; `uw` y `vh`: recorte. */
+static void fit(Quad *q, bool letters, int w, int h, float uw, float vh) {
+    for (int k = 0; k < 4; k++) {
+        const float x = q->c[k].x, y = q->c[k].y;
+        q->c[k].x = x * place[0] + y * place[2] + place[4]; q->c[k].y = x * place[1] + y * place[3] + place[5];
+    }
+    /* derecho: el lado de arriba es horizontal y el de la izquierda, vertical */
+    if (fabsf(q->c[0].y - q->c[1].y) > .01f || fabsf(q->c[0].x - q->c[3].x) > .01f) return;
+    const float sx = fabsf(q->c[1].x - q->c[0].x), sy = fabsf(q->c[3].y - q->c[0].y);
+    if (!(sx < 1e6f && sy < 1e6f)) return;
+    const bool small_x = sx < uw * .95f && uw > 1.01f, small_y = sy < vh * .95f && vh > 1.01f;
+    if (!small_x) {
+        float a = floorf(q->c[0].x + .5f), b = floorf(q->c[1].x + .5f); if (a == b && sx > 0) b = q->c[1].x > q->c[0].x ? a + 1 : a - 1;
+        q->c[0].x = q->c[3].x = a; q->c[1].x = q->c[2].x = b;
+    }
+    if (!small_y) {
+        float a = floorf(q->c[0].y + .5f), b = floorf(q->c[3].y + .5f); if (a == b && sy > 0) b = q->c[3].y > q->c[0].y ? a + 1 : a - 1;
+        q->c[0].y = q->c[1].y = a; q->c[2].y = q->c[3].y = b;
+    }
+    if (!small_x && !small_y) return;
+    q->linear = letters && !squared ? 2 : 1; if (letters) return;      /* las letras traen un borde vacio alrededor: no hace falta achicar el recorte */
+    const float iu = (uw > 1 ? .5f : uw * .5f) / w, iv = (vh > 1 ? .5f : vh * .5f) / h;
+    q->c[0].u += iu; q->c[3].u += iu; q->c[1].u -= iu; q->c[2].u -= iu;
+    q->c[0].v += iv; q->c[1].v += iv; q->c[2].v -= iv; q->c[3].v -= iv;
+}
+#endif
 static void sprite(const float *s, int packed, uint32_t color) {
     int id = packed & 0xffffff, effects = packed >> 24 & 3;
     Tex *t = wake(tex(id));
@@ -893,11 +989,13 @@ static void sprite(const float *s, int packed, uint32_t color) {
                 lx = (lx - s[6]) * s[8]; ly = (ly - s[7]) * s[9];
                 q->c[k] = (Corner){s[0] + lx * co - ly * si, s[1] + lx * si + ly * co, (u - xs[i].base) * iw, (v - ys[j].base) * ih};
             }
+            q->linear = linear;
 #ifdef GEKKO
+            fit(q, t->letters, page_w(t, xs[i].page), page_h(t, ys[j].page), xs[i].b - xs[i].a, ys[j].b - ys[j].a);
             /* Al cambiar de lugar el juego manda mapas enteros a miles de pasos de la vista: lo que no toca la pantalla no se dibuja (tampoco si una cuenta dio NaN). */
             float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
             for (int k = 0; k < 4; k++) {
-                const float x = q->c[k].x * place[0] + q->c[k].y * place[2] + place[4], y = q->c[k].x * place[1] + q->c[k].y * place[3] + place[5];
+                const float x = q->c[k].x, y = q->c[k].y;
                 if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
             }
             if (!(x1 >= 0 && y1 >= 0 && x0 <= out_w() && y0 <= out_h() && x1 < 1e6f && y1 < 1e6f && x0 > -1e6f && y0 > -1e6f)) nquads--;

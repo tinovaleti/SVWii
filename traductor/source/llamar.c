@@ -108,6 +108,11 @@ i64 rl_generic_make(i64 def, DndArray *args) {
 i64 rl_program_type_find(DndString *n) {
     i64 r = dnd_program_type_find(n); if (r) return r; extern Desc *d_prim[32]; u32 l = 0; while (l < n->length && n->chars[l] != ',') l++;
     for (int k = 0; k < 32; k++) if (d_prim[k]) { const char *c = d_prim[k]->nombre; u32 i = 0; while (i < l && (u8)c[i] == n->chars[i] && c[i]) i++; if (i == l && !c[i]) return (i64)(intptr_t)d_prim[k]; }
+    /* de otras bibliotecas: los que aparecen dentro de algun generico armado */
+    for (u32 g = 0; g < rt_ngenericos; g++) { const DndTypeInfo *x = rt_genericos[g]->info; if (x) for (u32 k = 0; k < x->argument_count; k++) { const char *c = x->arguments[k]->name; u32 i = 0; while (i < l && (u8)c[i] == n->chars[i] && c[i]) i++; if (i == l && !c[i]) return (i64)(intptr_t)x->arguments[k]; } }
+#ifdef DND_TRACE_THROW
+    char q[160]; u32 i = 0; for (; i < n->length && i < 159; i++) q[i] = (char)n->chars[i]; q[i] = 0; printf("tipo que no esta: %s\n", q);
+#endif
     return 0;
 }
 i64 rl_reflect_definition(i64 t) { const DndTypeInfo *x = DE(t)->info; return x && x->argument_count && x->enum_names ? (i64)(intptr_t)x->enum_names : t; }

@@ -27,6 +27,7 @@ Cambiados en diciembre de 2026. Los demás de esas carpetas que no figuran acá 
 - `biblioteca/DolphinDotNet.Core/Dolphin/IO/Text.cs`
 - `biblioteca/DolphinDotNet.Core/Dolphin/Network/Addresses.cs`
 - `biblioteca/DolphinDotNet.Core/Dolphin/Network/Dns.cs`
+- `biblioteca/DolphinDotNet.Core/Dolphin/Network/NetworkRuntime.cs`
 - `biblioteca/DolphinDotNet.Core/Dolphin/Network/Sockets.cs`
 - `biblioteca/DolphinDotNet.Core/Dolphin/Numerics/Convert.cs`
 - `biblioteca/DolphinDotNet.Core/Dolphin/Text/InvariantCulture.cs`
@@ -35,6 +36,7 @@ Cambiados en diciembre de 2026. Los demás de esas carpetas que no figuran acá 
 - `biblioteca/DolphinDotNet.Core/Dolphin/Timing/Stopwatch.cs`
 - `nativo/include/dnd_managed.h`
 - `nativo/source/managed_runtime.c`
+- `nativo/source/network_gamecube_backend.c`
 - `nativo/source/numeric.c`
 - `nativo/source/storage.c`
 - `nativo/source/storage_mounts.inc`
@@ -62,11 +64,10 @@ Cambiados en diciembre de 2026. Los demás de esas carpetas que no figuran acá 
 - `biblioteca/DolphinDotNet.Core/Dolphin/Timing/TimeSpan.cs`
 - `nativo/include/dnd_wii_botones.h`
 - `nativo/include/dnd_wii_botones_gx.h`
-- `nativo/include/dnd_wii_busy.h`
-- `nativo/include/dnd_wii_busy_art.h`
 - `nativo/include/dnd_wii_pad.h`
 - `nativo/include/dnd_xna.h`
 - `nativo/include/svwii_mandos.h`
+- `nativo/include/svwii_puntero.h`
 - `nativo/include/svwii_wiimote.h`
 - `nativo/include/xna_audio.h`
 - `nativo/source/reflection.c`

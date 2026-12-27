@@ -58,22 +58,40 @@ public sealed class Socket : IDisposable
     public bool DontFragment {get;set;}
     public int ReceiveBufferSize {get;set;}
     public int SendBufferSize {get;set;}
+    // Un puerto UDP que nacio adentro del programa sale a la red de verdad la primera vez que manda algo afuera.
+    private int outside;private byte[]? arriving;private int[]? sender;
+    private void OpenOutside()
+    {
+        if(outside!=0)return;NetworkRuntime.StartNow();int made=NativeNetwork.NetOpen(0);NetworkRuntime.Check(made);
+        int bound=NativeNetwork.NetBind(made,0,0);if(bound<0){NativeNetwork.NetClose(made);NetworkRuntime.Check(bound);}
+        NativeNetwork.NetOption(made,1,1);outside=made;arriving=new byte[2048];sender=new int[2];
+    }
+    private void Collect()
+    {
+        if(outside==0)return;var into=Inside;
+        while(!into.Full){int n=NativeNetwork.NetRead(outside,arriving!,0,arriving!.Length,sender!);if(n==-1)return;if(n<0){if(n==-5)continue;return;}into.PutOutside(arriving,n,sender![0],sender[1]);}
+    }
     private LoopbackPort Inside=>inside??throw new NotSupportedException("Use the asynchronous socket API.");
-    public int Available{get{Check();return Inside.Waiting;}}
-    public bool Poll(int microseconds,SelectMode mode){Check();return mode==SelectMode.SelectWrite||mode==SelectMode.SelectRead&&Inside.Waiting>0;}
+    public int Available{get{Check();Collect();return Inside.Waiting;}}
+    public bool Poll(int microseconds,SelectMode mode){Check();Collect();return mode==SelectMode.SelectWrite||mode==SelectMode.SelectRead&&Inside.Waiting>0;}
     public int SendTo(byte[] buffer,int offset,int count,SocketFlags flags,EndPoint remote)
     {
         Check();Validate(buffer,offset,count);var ep=(IPEndPoint)remote;var from=Inside;if(from.Number==0)from.Open(0);
-        if(IPAddress.IsLoopback(ep.Address))LoopbackPort.Find(ep.Port)?.Put(buffer,offset,count,from.Number);
-        return count;
+        if(IPAddress.IsLoopback(ep.Address)){var near=LoopbackPort.Find(ep.Port);if(near!=null){near.Put(buffer,offset,count,from.Number);return count;}}
+#if VARIOS
+        OpenOutside();int sent=NativeNetwork.NetWrite(outside,buffer,offset,count,ep.Address.Value,ep.Port);
+        if(sent==-1)throw new SocketException((int)SocketError.WouldBlock,-2);NetworkRuntime.Check(sent);return sent;
+#else
+        return count;      // el programa de un jugador no sale a la red
+#endif
     }
     public int ReceiveFrom(byte[] buffer,int offset,int count,SocketFlags flags,ref EndPoint remote)
     {
-        Check();Validate(buffer,offset,count);var packet=Inside.Take();if(packet==null)throw new SocketException((int)SocketError.WouldBlock,-2);
+        Check();Validate(buffer,offset,count);Collect();var packet=Inside.Take();if(packet==null)throw new SocketException((int)SocketError.WouldBlock,-2);
         int n=packet.Data.Length;if(n>count)throw new SocketException((int)SocketError.MessageSize,-2);
-        Array.Copy(packet.Data,0,buffer,offset,n);remote=new IPEndPoint(IPAddress.Loopback,packet.From);return n;
+        Array.Copy(packet.Data,0,buffer,offset,n);remote=new IPEndPoint(new IPAddress(packet.Address),packet.From);return n;
     }
-    public void Dispose(){if(inside!=null){inside.Close();Handle=0;return;}if(Handle>0){NativeNetwork.NetClose(Handle);Handle=0;}}
+    public void Dispose(){if(inside!=null){if(outside!=0){NativeNetwork.NetClose(outside);outside=0;}inside.Close();Handle=0;return;}if(Handle>0){NativeNetwork.NetClose(Handle);Handle=0;}}
     private sealed class ConnectWork : Operation
     {
         private readonly Socket socket;private readonly IPEndPoint endpoint;private bool begun;

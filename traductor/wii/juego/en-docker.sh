@@ -7,4 +7,4 @@ if [ ! -d /r/sal/ogc ]; then
   cp include/fat.h include/libfatversion.h $DEVKITPRO/libogc2/wii/include/; cp libogc2/wii/lib/libfat.a $DEVKITPRO/libogc2/wii/lib/; cp -r $DEVKITPRO/libogc2 /r/sal/ogc
 fi
 [ -d $DEVKITPRO/libogc2 ] || cp -r /r/sal/ogc $DEVKITPRO/libogc2
-bash /r/traductor/wii/juego/armar.sh
+bash /r/traductor/wii/juego/armar.sh; VARIOS=1 bash /r/traductor/wii/juego/armar.sh

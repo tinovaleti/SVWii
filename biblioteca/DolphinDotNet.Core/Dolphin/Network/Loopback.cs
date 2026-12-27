@@ -10,7 +10,7 @@ namespace Dolphin.Network
     /// <summary>Puerto UDP que solo existe dentro del programa.</summary>
     internal sealed class LoopbackPort
     {
-        internal sealed class Packet { internal byte[] Data; internal int From; internal Packet(byte[] data,int from){Data=data;From=from;} }
+        internal sealed class Packet { internal byte[] Data; internal int From; internal int Address; internal Packet(byte[] data,int from,int address=0x7f000001){Data=data;From=from;Address=address;} }
         private const int MostPackets=256;
         private static readonly List<LoopbackPort> open=new List<LoopbackPort>();
         private static int next=49152;
@@ -26,6 +26,8 @@ namespace Dolphin.Network
         }
         // Como en UDP, si el que recibe no da abasto los paquetes se pierden.
         internal void Put(byte[] buffer,int offset,int count,int from){if(packets.Count>=MostPackets)return;var data=new byte[count];Array.Copy(buffer,offset,data,0,count);packets.Enqueue(new Packet(data,from));}
+        internal void PutOutside(byte[] buffer,int count,int address,int from){var data=new byte[count];Array.Copy(buffer,0,data,0,count);packets.Enqueue(new Packet(data,from,address));}
+        internal bool Full=>packets.Count>=MostPackets;
         internal Packet? Take()=>packets.Count==0?null:packets.Dequeue();
         internal void Close(){open.Remove(this);packets.Clear();Number=0;}
     }

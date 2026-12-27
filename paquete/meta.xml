@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <app version="1">
   <name>SVWii (no oficial)</name>
-  <version>0.1</version>
+  <version>0.2</version>
   <short_description>Prepara y abre tu propia copia desde la SD</short_description>
   <long_description>Programa no oficial y experimental. No trae archivos del juego: la primera vez convierte la copia que cada persona pone en su SD.</long_description>
 </app>

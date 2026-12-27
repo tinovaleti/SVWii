@@ -18,7 +18,7 @@ cambiar('extern const DndType *const dnd_lazy_owner __attribute__((weak));', 'ex
 cambiar('extern const uint32_t dnd_lazy_field __attribute__((weak));', 'extern uint32_t dnd_lazy_field;')
 cambiar('return &dnd_tile_layout && array->element_type', 'return dnd_tile_layout.element && array->element_type')
 cambiar('    dnd_exception_throw(DND_EXCEPTION_OUT_OF_MEMORY, "Managed heap exhausted.");','    { size_t mayor = heap->high - heap->used, suma = mayor; for (DndHeapBlock *b = first_block(heap); b; b = next_block(heap, b)) if (b->gc & FREE) { suma += block_size(b); if (block_size(b) > mayor) mayor = block_size(b); } rt_sin_lugar(type->name, bytes, live_bytes, suma, mayor, far_count); }\n    dnd_exception_throw(DND_EXCEPTION_OUT_OF_MEMORY, "Managed heap exhausted.");')
-cambiar('(unsigned)mark_cost, (unsigned)mark_spent);\n', '(unsigned)mark_cost, (unsigned)mark_spent); { extern void rt_quien(void); static unsigned cada; if (++cada % 20 == 0) rt_quien(); }\n')
+cambiar('(unsigned)mark_cost, (unsigned)mark_spent);\n', '(unsigned)mark_cost, (unsigned)mark_spent); { extern void rt_quien(void); static unsigned cada; (void)cada; }\n')
 # Al empezar y al terminar de marcar cambia el final comun de los avisos del codigo traducido (rt.c).
 for v in ('true', 'false'): cambiar(f'    dnd_gc_marking = {v};', f'    dnd_gc_marking = {v}; rt_marcando({v});')
 # Las que rehace rt.c quedan aca con otro nombre; quien las llama va a rt.c.
