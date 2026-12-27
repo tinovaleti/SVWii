@@ -16,7 +16,10 @@ void dnd_wii_message(const char *title, const char *body) {
     VIDEO_Init();
     GXRModeObj *mode = VIDEO_GetPreferredMode(NULL);
     /* Si el juego ya tenia su pantalla se usa esa: puede no quedar memoria para otra. */
-    void *screen = dnd_xna_screen(); if (!screen) screen = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
+    void *screen = dnd_xna_screen();
+    extern void *dnd_xna_low __attribute__((weak)); extern u32 dnd_xna_low_bytes __attribute__((weak));
+    if (!screen && &dnd_xna_low && dnd_xna_low && dnd_xna_low_bytes > (256 << 10)) screen = MEM_K0_TO_K1((char *)dnd_xna_low + (256 << 10));      /* apartada en la primera memoria */
+    if (!screen) screen = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
     VIDEO_ClearFrameBuffer(mode, screen, COLOR_BLACK);
     CON_Init(screen, 24, 32, mode->fbWidth - 48, mode->xfbHeight - 64, mode->fbWidth * VI_DISPLAY_PIX_SZ);
     VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(screen); VIDEO_SetBlack(false); VIDEO_Flush();

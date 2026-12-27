@@ -14,6 +14,10 @@
 #include "dnd_wii_pad.h"
 #endif
 
+#ifdef GEKKO
+#include <ogc/machine/processor.h>
+#include <unistd.h>
+#endif
 #define MAX_PAGE 1024      /* tamano maximo de textura en GX */
 #define EMPTY_PAGE 0       /* tipos de pagina de los .wtx: vacia, 16 colores, 256 colores, RGB5A3 */
 #define CI4_PAGE 1
@@ -55,6 +59,9 @@ static int efb_w = EFB_W, efb_h = 480;
 static int align4(int v) { return (v + 3) & ~3; }
 static void *image_memory(size_t bytes);
 static void flush_quads(void);
+#ifdef GEKKO
+static void gpu_wait(void);
+#endif
 static void forget_image(int id);
 /* Un solo bloque para imagenes, pedido al empezar. La lista va ordenada por posicion. */
 #define POOL_BLOCKS 1024
@@ -151,7 +158,7 @@ void dnd_xna_texture_free(int id) {
     if (id == target_id && wanted_id != id) settle(false);
     Tex *t = &textures[id - 1];
 #ifdef GEKKO
-    GX_DrawDone();         /* GX puede estar leyendola */
+    gpu_wait();         /* GX puede estar leyendola */
 #endif
     release_pages(t);
     memset(t, 0, sizeof *t);
@@ -260,7 +267,7 @@ static int stat_reloads;
 static void drop_wait(void) {
     flush_quads();
 #ifdef GEKKO
-    GX_DrawDone();
+    gpu_wait();
 #endif
 }
 static void drop_found(Tex *t, int page) {
@@ -450,7 +457,7 @@ void dnd_xna_texture_set(int id, DndArray *pixels, int offset) {
     }
     const uint32_t *in = (const uint32_t *)pixels->data + offset;
 #ifdef GEKKO
-    GX_DrawDone();
+    gpu_wait();
 #endif
     if (t->kind) {         /* venia de un .wtx: pasa a paginas comunes para poder escribirla */
         release_pages(t);
@@ -477,7 +484,7 @@ void dnd_xna_texture_get(int id, int x, int y, int w, int h, DndArray *out, int 
     if (id == target_id) resolve_target();
     if (!wake(t)) return;
 #ifdef GEKKO
-    if (t->unread) { GX_DrawDone(); DCInvalidateRange(t->page[0], t->pw * t->ph * 2); t->unread = 0; }
+    if (t->unread) { gpu_wait(); DCInvalidateRange(t->page[0], t->pw * t->ph * 2); t->unread = 0; }
 #endif
     uint32_t *p = (uint32_t *)out->data + offset;
     for (int j = 0; j < h; j++)
@@ -495,39 +502,65 @@ static uint16_t *screen_copy;      /* pantalla a medio dibujar mientras se dibuj
 static int screen_drawn;
 static bool ready;
 
+/* Memoria que el programa apartaba para esto en la primera memoria (MEM1). La lista de ordenes de la placa va ahi: en la Wii real
+   el procesador la escribe y la placa la lee casi a la vez, y con la lista en la segunda memoria la placa se colgaba. */
+void *dnd_xna_low __attribute__((weak)); uint32_t dnd_xna_low_bytes __attribute__((weak));
+static void *low_memory(uint32_t bytes) {
+    bytes = (bytes + 31) & ~31u;
+    if (dnd_xna_low_bytes < bytes) return memalign(32, bytes);
+    void *p = dnd_xna_low; dnd_xna_low = (uint8_t *)p + bytes; dnd_xna_low_bytes -= bytes;
+    return p;
+}
+/* La placa puede no contestar nunca. En vez de esperarla para siempre, a los dos segundos se la reinicia: se pierde ese cuadro y el juego sigue. */
+static volatile bool gpu_done; static lwpq_t gpu_queue = LWP_TQUEUE_NULL; static uint8_t *gpu_fifo;
+#define FIFO_BYTES (256 * 1024)      /* lo mismo aparta main.c */
+static void set_size(int w, int h);
+static void gpu_state(void);
+static void gpu_finished(void) { gpu_done = true; LWP_ThreadBroadcast(gpu_queue); }
+static void gpu_recover(void) {
+    GX_AbortFrame(); GX_SetDrawDoneCallback(gpu_finished); gpu_state();
+    for (int i = 0; i < texture_cap; i++) textures[i].unread = 0;
+}
+static void gpu_wait(void) {
+    u32 level;
+    gpu_done = false; GX_SetDrawDone();
+    const u64 since = gettime(); bool hung = false;
+    _CPU_ISR_Disable(level);
+    while (!gpu_done) {
+        const struct timespec pause = {0, 250000000};
+        LWP_ThreadTimedSleep(gpu_queue, &pause);
+        if (!gpu_done && ticks_to_millisecs(gettime() - since) >= 2000) { hung = true; break; }
+    }
+    _CPU_ISR_Restore(level);
+    if (hung) gpu_recover();
+}
+
+static int out_w(void) { return target_id ? textures[target_id - 1].pw : efb_w; }
+static int out_h(void) { return target_id ? textures[target_id - 1].ph : efb_h; }
 static void set_size(int w, int h) {
     GX_SetViewport(0, 0, w, h, 0, 1);
     Mtx44 proj;
     guOrtho(proj, 0, h, 0, w, 0, 1);
     GX_LoadProjectionMtx(proj, GX_ORTHOGRAPHIC);
 }
-static int out_w(void) { return target_id ? textures[target_id - 1].pw : efb_w; }
-static int out_h(void) { return target_id ? textures[target_id - 1].ph : efb_h; }
 
-static void gx_setup(void) {
-    VIDEO_Init();
-    mode = VIDEO_GetPreferredMode(NULL);
-    efb_w = mode->fbWidth; efb_h = mode->efbHeight;
-    for (int i = 0; i < 2; i++) {
-        xfb[i] = MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
-        VIDEO_ClearFrameBuffer(mode, xfb[i], COLOR_BLACK);
+/* Todo lo que la placa tiene que saber antes de dibujar: al arrancar y despues de reiniciarla. */
+static void gpu_state(void) {
+    static bool again;
+    if (again) {           /* lo que la biblioteca pone una sola vez y un reinicio puede haber dejado a medias */
+        for (int i = 0; i < 2; i++) GX_SetTevSwapMode(GX_TEVSTAGE0 + i, GX_TEV_SWAP0, GX_TEV_SWAP0), GX_SetTevDirect(GX_TEVSTAGE0 + i);
+        GX_SetNumIndStages(0); GX_SetCurrentMtx(GX_PNMTX0); GX_SetClipMode(GX_CLIP_ENABLE); GX_SetScissorBoxOffset(0, 0);
+        GX_SetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0); GX_SetColorUpdate(GX_TRUE); GX_SetAlphaUpdate(GX_TRUE); GX_SetDstAlpha(GX_DISABLE, 0);
+        GX_SetZTexture(GX_ZT_DISABLE, GX_TF_Z8, 0); GX_SetNumTevStages(1);
     }
-    VIDEO_Configure(mode);
-    VIDEO_SetNextFramebuffer(xfb[0]);
-    VIDEO_SetBlack(false);
-    VIDEO_Flush();
-    VIDEO_WaitVSync();
-    if (mode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
-    void *fifo = memalign(32, 512 * 1024);
-    memset(fifo, 0, 512 * 1024);
-    GX_Init(fifo, 512 * 1024);
+    again = true;
     GX_SetCopyClear((GXColor){0, 0, 0, 255}, GX_MAX_Z24);
     u32 lines = GX_SetDispCopyYScale(GX_GetYScaleFactor(mode->efbHeight, mode->xfbHeight));
     GX_SetDispCopySrc(0, 0, mode->fbWidth, mode->efbHeight);
     GX_SetDispCopyDst(mode->fbWidth, lines);
     GX_SetCopyFilter(mode->aa, mode->sample_pattern, GX_TRUE, mode->vfilter);
     GX_SetFieldMode(mode->field_rendering, mode->viHeight == 2 * mode->xfbHeight ? GX_ENABLE : GX_DISABLE);
-    GX_SetPixelFmt(GX_PF_RGB8_Z24, GX_ZC_LINEAR);
+    GX_SetPixelFmt(target_id ? GX_PF_RGBA6_Z24 : GX_PF_RGB8_Z24, GX_ZC_LINEAR);
     GX_SetCullMode(GX_CULL_NONE);
     GX_SetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
     GX_ClearVtxDesc();
@@ -543,10 +576,31 @@ static void gx_setup(void) {
     GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
     GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
     GX_SetTevOp(GX_TEVSTAGE0, GX_MODULATE);
-    set_size(efb_w, efb_h);
+    set_size(out_w(), out_h());
     GX_InvVtxCache();
     GX_InvalidateTexAll();
-    screen_copy = memalign(32, efb_w * efb_h * 2);
+}
+static void gx_setup(void) {
+    gpu_fifo = low_memory(FIFO_BYTES);
+    VIDEO_Init();
+    mode = VIDEO_GetPreferredMode(NULL);
+    efb_w = mode->fbWidth; efb_h = mode->efbHeight;
+    for (int i = 0; i < 2; i++) {
+        xfb[i] = low_memory(VIDEO_GetFrameBufferSize(mode)); DCInvalidateRange(xfb[i], VIDEO_GetFrameBufferSize(mode)); xfb[i] = MEM_K0_TO_K1(xfb[i]);
+        VIDEO_ClearFrameBuffer(mode, xfb[i], COLOR_BLACK);
+    }
+    VIDEO_Configure(mode);
+    VIDEO_SetNextFramebuffer(xfb[0]);
+    VIDEO_SetBlack(false);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    if (mode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
+    LWP_InitQueue(&gpu_queue);
+    void *fifo = gpu_fifo;
+    memset(fifo, 0, FIFO_BYTES); DCFlushRange(fifo, FIFO_BYTES);      /* si quedara algo en la cache, despues pisaria ordenes */
+    GX_Init(fifo, FIFO_BYTES); GX_SetDrawDoneCallback(gpu_finished);
+    gpu_state();
+    screen_copy = memalign(32, efb_w * efb_h * 2); DCInvalidateRange(screen_copy, efb_w * efb_h * 2);
     WPAD_Init();
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     ready = true;
@@ -699,7 +753,7 @@ static void settle(bool covered) {
 #ifdef GEKKO
     Tex *next = id ? &textures[id - 1] : NULL;
     if (target_id && textures[target_id - 1].page) resolve_target();
-    else if (!target_id && screen_drawn) copy_out(screen_copy, efb_w, efb_h, GX_TF_RGB565);
+    else if (!target_id && screen_drawn) copy_out(screen_copy, out_w(), out_h(), GX_TF_RGB565);
     GX_PixModeSync();
     /* Solo RGBA6 guarda transparencia; la pantalla usa todos los bits en color. */
     GX_SetPixelFmt(id ? GX_PF_RGBA6_Z24 : GX_PF_RGB8_Z24, GX_ZC_LINEAR);
@@ -709,7 +763,7 @@ static void settle(bool covered) {
     else if (id) {
         if (next->drawn) copy_in(next->page[0], next->pw, next->ph, GX_TF_RGB5A3);
         else fill(0);
-    } else if (screen_drawn) copy_in(screen_copy, efb_w, efb_h, GX_TF_RGB565);
+    } else if (screen_drawn) copy_in(screen_copy, out_w(), out_h(), GX_TF_RGB565);
     else fill(0xff000000u);          /* si no, quedaba a la vista lo ultimo dibujado en la textura */
 #endif
     target_id = id;
@@ -739,11 +793,11 @@ void dnd_xna_present(void) {
     busy_stop();
     bool bot_sigue;
     do {
-    bot_sigue = bot_dibujar(efb_w, efb_h);
+    bot_sigue = bot_dibujar(out_w(), out_h());
     fb ^= 1;
     GX_SetColorUpdate(GX_TRUE);
     GX_CopyDisp(xfb[fb], GX_TRUE);
-    GX_DrawDone();
+    gpu_wait();
     VIDEO_SetNextFramebuffer(xfb[fb]);
     VIDEO_Flush();
     VIDEO_WaitVSync();
@@ -810,6 +864,7 @@ static int split(float from, float to, int size, int side, int pages, Span *out,
     return n;
 }
 
+static float place[6];      /* lleva del juego a la pantalla, en puntos de la tele */
 static void sprite(const float *s, int packed, uint32_t color) {
     int id = packed & 0xffffff, effects = packed >> 24 & 3;
     Tex *t = wake(tex(id));
@@ -838,6 +893,15 @@ static void sprite(const float *s, int packed, uint32_t color) {
                 lx = (lx - s[6]) * s[8]; ly = (ly - s[7]) * s[9];
                 q->c[k] = (Corner){s[0] + lx * co - ly * si, s[1] + lx * si + ly * co, (u - xs[i].base) * iw, (v - ys[j].base) * ih};
             }
+#ifdef GEKKO
+            /* Al cambiar de lugar el juego manda mapas enteros a miles de pasos de la vista: lo que no toca la pantalla no se dibuja (tampoco si una cuenta dio NaN). */
+            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+            for (int k = 0; k < 4; k++) {
+                const float x = q->c[k].x * place[0] + q->c[k].y * place[2] + place[4], y = q->c[k].x * place[1] + q->c[k].y * place[3] + place[5];
+                if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            }
+            if (!(x1 >= 0 && y1 >= 0 && x0 <= out_w() && y0 <= out_h() && x1 < 1e6f && y1 < 1e6f && x0 > -1e6f && y0 > -1e6f)) nquads--;
+#endif
         }
 }
 
@@ -870,6 +934,8 @@ void dnd_xna_batch(DndArray *sprites, DndArray *info, int count, DndArray *matri
     apply_scissor(x0 * out_w() / logical_w, y0 * out_h() / logical_h, (x1 * out_w() + logical_w - 1) / logical_w, (y1 * out_h() + logical_h - 1) / logical_h);
     apply_state(state, (const float *)matrix->data);
     wrap_mode = state >> 13 & 1;
+    { const float *m = (const float *)matrix->data, kx = (float)out_w() / logical_w, ky = (float)out_h() / logical_h;
+      place[0] = m[0] * kx; place[1] = m[1] * ky; place[2] = m[2] * kx; place[3] = m[3] * ky; place[4] = (m[4] + view[0]) * kx; place[5] = (m[5] + view[1]) * ky; }
     if (target_id) textures[target_id - 1].drawn = 1; else screen_drawn = 1;
     if (mode_bits >= 2) {
         if (count > order_cap) {

@@ -13,12 +13,21 @@ void *pedir(size_t n) {
     void *p = arena; arena += n; queda -= n; return p;
 }
 /* ---- archivo ---- */
-static u8 vent[65536] __attribute__((aligned(32))); static Asm *va; static u32 vat, vn;
+/* Traducir salta mucho dentro de las DLL y en una SD de verdad cada lectura tarda milisegundos: los trozos leidos se guardan y se suelta el que hace mas que no se usa. */
+#define TROZO 16384u
+typedef struct { Asm *a; u32 at, n, uso; } Trozo;
+static u8 vent[4 * TROZO] __attribute__((aligned(32))), *lugar_trozos = vent; static Trozo trozos0[4], *trozos = trozos0, *va; static u32 ntrozos = 4, reloj; u32 lecturas, vueltas; void (*lectura_prueba)(u32);
+void lectura_memoria(void *p, u32 n) { va = NULL; if (!p) { lugar_trozos = vent; trozos = trozos0; ntrozos = 4; memset(trozos0, 0, sizeof trozos0); return; } ntrozos = (n - 32) / (TROZO + sizeof(Trozo)); lugar_trozos = p; trozos = (Trozo *)((u8 *)p + ntrozos * TROZO); memset(trozos, 0, ntrozos * sizeof(Trozo)); }
+static Trozo *trozo(Asm *a, u32 at) {
+    at &= ~(TROZO - 1); if (va && va->a == a && va->at == at) return va; Trozo *v = trozos; reloj++;
+    for (u32 i = 0; i < ntrozos; i++) { Trozo *t = trozos + i; if (t->a == a && t->at == at) { t->uso = reloj; return va = t; } if (t->uso < v->uso) v = t; }
+    if (v->a) vueltas++; lecturas++; v->a = a; v->at = at; v->uso = reloj; fseek(a->f, at, SEEK_SET); v->n = fread(lugar_trozos + (v - trozos) * TROZO, 1, TROZO, a->f); if (lectura_prueba) lectura_prueba(v->n); return va = v;
+}
 static void leer(Asm *a, u32 at, void *to, u32 n) {
     u8 *o = to;
     while (n) {
-        if (va != a || at < vat || at >= vat + vn) { va = a; vat = at & ~511u; fseek(a->f, vat, SEEK_SET); vn = fread(vent, 1, sizeof vent, a->f); if (at >= vat + vn) { memset(o, 0, n); return; } }
-        u32 k = vat + vn - at; if (k > n) k = n; memcpy(o, vent + at - vat, k); o += k; at += k; n -= k;
+        Trozo *t = trozo(a, at); if (at >= t->at + t->n) { memset(o, 0, n); return; }
+        u32 k = t->at + t->n - at; if (k > n) k = n; memcpy(o, lugar_trozos + (t - trozos) * TROZO + at - t->at, k); o += k; at += k; n -= k;
     }
 }
 static u32 rva(Asm *a, u32 r) { for (int i = 0; i < a->nsec; i++) if (r >= a->sec[i].va && r < a->sec[i].va + a->sec[i].sz) return r - a->sec[i].va + a->sec[i].raw; return 0; }
@@ -74,14 +83,14 @@ Tipo *por_nombre(const char *full) { u32 a, r; const char *c = cambiar(full); if
 static const char *const pnom[32] = { [E_VOID] = "Void", [E_BOOL] = "Boolean", [E_CHAR] = "Char", [E_I1] = "SByte", [E_U1] = "Byte", [E_I2] = "Int16", [E_U2] = "UInt16", [E_I4] = "Int32", [E_U4] = "UInt32", [E_I8] = "Int64", [E_U8] = "UInt64", [E_R4] = "Single", [E_R8] = "Double", [E_STR] = "String", [E_TR] = "TypedReference", [E_I] = "IntPtr", [E_U] = "UIntPtr", [E_OBJ] = "Object" };
 static const u8 ptam[32] = { [E_BOOL] = 1, [E_CHAR] = 2, [E_I1] = 1, [E_U1] = 1, [E_I2] = 2, [E_U2] = 2, [E_I4] = 4, [E_U4] = 4, [E_I8] = 8, [E_U8] = 8, [E_R4] = 4, [E_R8] = 8, [E_STR] = 4, [E_PTR] = 4, [E_REF] = 4, [E_I] = 4, [E_U] = 4, [E_FN] = 4, [E_OBJ] = 4, [E_CLASS] = 4, [E_SZ] = 4, [E_ARR] = 4, [E_VAR] = 4, [E_MVAR] = 4 };
 Asm *cargar(const char *ruta) {
-    Asm *a = pedir(sizeof *a); u8 h[4096]; a->f = fopen(ruta, "rb"); if (!a->f) morir("no puedo abrir %s", ruta);
+    Asm *a = pedir(sizeof *a); u8 h[4096]; a->f = fopen(ruta, "rb"); if (!a->f) morir("no puedo abrir %s", ruta); setvbuf(a->f, NULL, _IONBF, 0);
     a->num = nasm; leer(a, 0, h, sizeof h); u32 pe = L32(h + 0x3c), opt = pe + 24; a->nsec = L16(h + pe + 6); if (a->nsec > 16) morir("%s: secciones", ruta);
     bool p64 = L16(h + opt) == 0x20b; u32 so = opt + L16(h + pe + 20);
     for (int i = 0; i < a->nsec; i++) { const u8 *s = h + so + 40 * i; a->sec[i].va = L32(s + 12); a->sec[i].sz = L32(s + 16); a->sec[i].raw = L32(s + 20); }
     u8 c[72]; leer(a, rva(a, L32(h + opt + (p64 ? 112 : 96) + 14 * 8)), c, 72); a->entrada = L32(c + 20); u32 mo = rva(a, L32(c + 8)), mn = L32(c + 12); if (!mo) morir("%s no es de .NET", ruta);
     a->md = pedir(mn + 8); leer(a, mo, a->md, mn); u8 *t = NULL; u32 q = 16 + L32(a->md + 12); int ns = L16(a->md + q + 2); q += 4;
     while (ns--) { u32 o = L32(a->md + q); const char *n = (char *)a->md + q + 8; u8 *d = a->md + o; if (!strcmp(n, "#~")) t = d; else if (!strcmp(n, "#Strings")) a->strs = d; else if (!strcmp(n, "#Blob")) a->blob = d; else if (!strcmp(n, "#US")) a->us = d; q += 8 + ALIN(strlen(n) + 1, 4); }
-    if (!t) morir("%s: metadatos rotos (en %u, %u bytes; ventana %u + %u; %02x%02x%02x%02x)", ruta, mo, mn, vat, vn, a->md[0], a->md[1], a->md[2], a->md[3]);
+    if (!t) morir("%s: metadatos rotos (en %u, %u bytes; %02x%02x%02x%02x)", ruta, mo, mn, a->md[0], a->md[1], a->md[2], a->md[3]);
     a->hs = t[6] & 1 ? 4 : 2; a->hg = t[6] & 2 ? 4 : 2; a->hb = t[6] & 4 ? 4 : 2; u32 v0 = L32(t + 8), v1 = L32(t + 12); const u8 *r = t + 24;
     for (int i = 0; i < 64; i++) if ((i < 32 ? v0 >> i : v1 >> (i - 32)) & 1) { a->rows[i] = L32(r); r += 4; }
     anchos(a); for (int i = 0; i < 64; i++) { a->tab[i] = (u8 *)r; r += a->rows[i] * a->rsz[i]; }

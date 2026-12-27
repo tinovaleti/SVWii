@@ -6,7 +6,9 @@
 
 static bool sd_ready;
 bool dnd_wii_sd_mount(void) {
-    if (!sd_ready) sd_ready = fatMountSimple("sd", &__io_wiisd);
+    /* libfat trae 128 KB en paginas del tamano del cluster: con tarjetas comunes son 4 paginas de 32 KB, y entre la tabla, la carpeta y el archivo se
+       releen todo el tiempo. Con 48 paginas de 16 sectores quedan a mano la tabla y las carpetas. */
+    if (!sd_ready) sd_ready = fatMount("sd", &__io_wiisd, 0, 48, 16);
     return sd_ready;
 }
 bool dnd_gc_mount(int device) { return device == 2 && dnd_wii_sd_mount(); }

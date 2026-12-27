@@ -10,12 +10,12 @@ Programa **no oficial y experimental** para la Wii que prepara y abre **tu propi
 2. Un traductor escrito para este proyecto pasa el programa de tu copia a código de la Wii, dentro de la consola.
 3. Todo lo convertido queda en `sd:/svwii`, en tu tarjeta. **No lo compartas**: contiene el juego.
 
-Los pocos cambios que hacen falta para la consola están en `traductor/cambios/Juego.cs`. Son código propio que nombra funciones del juego y las llama desde tu copia.
+Los pocos cambios que hacen falta para la consola están en `traductor/cambios/`. Son código propio que nombra funciones del juego y las llama desde tu copia.
 
 ## Estado
 
-- Probado en el emulador Dolphin, con un jugador y una copia de Mac. La preparación tarda unos 9 minutos, una sola vez.
-- **No probado en una Wii real.** Tampoco con copias de Windows, Linux o GOG, ni con otras versiones.
+- Probado en el emulador Dolphin, con un jugador y una copia de Mac. La preparación tarda varios minutos, una sola vez.
+- **Esta versión no se probó en una Wii real.** Una versión anterior, con casi el mismo código pero otro lector de Wiimote, sí anduvo en una, con una copia de Windows. Falta probar copias de Linux o GOG y otras versiones del juego.
 - Se omite el inicio de Steam porque ese servicio no existe en la Wii. No hay logros ni juego en línea.
 
 ## Compilar

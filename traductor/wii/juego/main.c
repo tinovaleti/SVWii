@@ -4,8 +4,10 @@
 #include "../../source/programa.h"
 #include <gccore.h>
 #include <fat.h>
+#include "svwii_mandos.h"
 #include <unistd.h>
 #include <sys/iosupport.h>
+#include <malloc.h>
 #include <ogc/lwp_watchdog.h>
 #include "dnd_managed.h"
 #include "instalar/instalar.h"
@@ -23,6 +25,9 @@
 #define PILA (256u << 10)
 #define PILA_T (2u << 20)      /* para traducir */
 #define SD "sd:/svwii/"
+#ifndef LECTURA
+#define LECTURA (12u << 20)      /* para no releer las DLL al traducir */
+#endif
 static u8 lugar[LUGAR_CODIGO + LUGAR_DATOS] __attribute__((aligned(32))); static u8 *alta; static char ln[24][160], *rutas[24]; static int n; static u32 sello;
 bool dnd_wii_sd_mount(void); void dnd_wii_message(const char *, const char *); void trampas_poner(void); void *dnd_xna_screen(void);
 void __real_exit(int); extern u32 rt_usado; u32 rt_recolecciones(void);
@@ -49,18 +54,32 @@ static ssize_t al_registro(struct _reent *r, void *d, const char *p, size_t k) {
 static void registro(void) { static devoptab_t d = {.name = "registro", .write_r = al_registro}; fflush(stdout); devoptab_list[STD_OUT] = &d; devoptab_list[STD_ERR] = &d; setvbuf(stdout, NULL, _IOLBF, 512); }
 /* La consola de texto solo dibuja si la salida es la original: antes de mostrar algo hay que devolverla. */
 static const devoptab_t *salida; static FILE *texto; void dnd_wii_console_ready(void) { fflush(stdout); if (salida) devoptab_list[STD_OUT] = salida; if (texto) stdout = texto; }
+#define LISTA (256u << 10)      /* ordenes de la placa: FIFO_BYTES de xna_wii.c */
+extern void *dnd_xna_low; extern u32 dnd_xna_low_bytes;
 static void *cartel;      /* tiene que estar en la primera memoria: desde la segunda no se ve */
-static void pantalla(void) { dnd_wii_console_ready(); VIDEO_Init(); GXRModeObj *m = VIDEO_GetPreferredMode(NULL); if (!cartel) cartel = SYS_AllocateFramebuffer(m); void *x = MEM_K0_TO_K1(cartel); VIDEO_ClearFrameBuffer(m, x, COLOR_BLACK); CON_Init(x, 24, 32, m->fbWidth - 48, m->xfbHeight - 64, m->fbWidth * VI_DISPLAY_PIX_SZ); VIDEO_Configure(m); VIDEO_SetNextFramebuffer(x); VIDEO_SetBlack(false); VIDEO_Flush(); VIDEO_WaitVSync(); }
-static void *traducir_(void *x) { (void)x; FILE *o = stdout, *e = stderr; SYS_STDIO_Report(true); programa_traducir(n, rutas, sello); fflush(stdout); stdout = o; stderr = e; /* si no, al terminar el hilo se cierra el registro */ return NULL; }
+static void pantalla(void) { dnd_wii_console_ready(); VIDEO_Init(); GXRModeObj *m = VIDEO_GetPreferredMode(NULL); if (!cartel) cartel = dnd_xna_low_bytes > LISTA ? (u8 *)dnd_xna_low + LISTA : SYS_AllocateFramebuffer(m);      /* prestada: despues es una de las pantallas del juego */ void *x = MEM_K0_TO_K1(cartel); VIDEO_ClearFrameBuffer(m, x, COLOR_BLACK); CON_Init(x, 24, 32, m->fbWidth - 48, m->xfbHeight - 64, m->fbWidth * VI_DISPLAY_PIX_SZ); VIDEO_Configure(m); VIDEO_SetNextFramebuffer(x); VIDEO_SetBlack(false); VIDEO_Flush(); VIDEO_WaitVSync(); }
+static volatile bool listo;
+/* Dibuja el avance directo en la consola: mientras se traduce, la salida normal va al registro del emulador. */
+static void mostrar(const devoptab_t *con, u32 seg, u32 quieto) {
+    static char l[700], d[4200]; const char *q = avance_tr.fase ? avance_tr.fase : "abriendo los archivos"; u32 h = avance_tr.hechos, t = avance_tr.total, todo = avance_tr.metodo ? (t > 73000 ? t : 73000) : t; *d = 0; if (quieto > 40) avance_donde(d, false);
+    int k = snprintf(l, sizeof l, "\x1b[8;1H %3u%%  %-24s %u:%02u\x1b[K\n %u partes de %u, %u lecturas de la SD\x1b[K\n %.70s\x1b[K", (unsigned)(todo ? (u64)h * 100 / todo : 0), q, (unsigned)seg / 60, (unsigned)seg % 60, (unsigned)h, (unsigned)todo, (unsigned)lecturas, d);
+    con->write_r(_REENT, NULL, l, k);
+}
+static void vigilar(const devoptab_t *con, u64 t0) {
+    u32 antes = ~0u, quieto = 0;
+    while (!listo) { usleep(250000); u32 h = avance_tr.hechos ^ lecturas << 20; quieto = h == antes ? quieto + 1 : 0; antes = h; mostrar(con, ticks_to_millisecs(gettime() - t0) / 1000, quieto); }
+}
+static void *traducir_(void *x) { (void)x; FILE *o = stdout, *e = stderr; SYS_STDIO_Report(true); programa_traducir(n, rutas, sello); fflush(stdout); stdout = o; stderr = e; /* si no, al terminar el hilo se cierra el registro */ listo = true; return NULL; }
 static void preparar(void) {
-    FILE *f = fopen(SD "codigo.bin", "rb"); u64 t = gettime(); if (f) { setvbuf(f, NULL, _IONBF, 0); bool ok = programa_leer(f, sello); fclose(f); if (!ok) SYS_Report("lo guardado no sirve: %08x %08x %08x %08x\n", (unsigned)sello, (unsigned)ncod, (unsigned)ndat, (unsigned)n); if (ok) { SYS_Report("codigo leido: %u + %u bytes en %u ms\n", (unsigned)ncod, (unsigned)ndat, (unsigned)ticks_to_millisecs(gettime() - t)); return; } }
-    pantalla(); printf("\n Paso 4 de 4: convertir el programa. Tarda cerca de un minuto.\n No apagues la consola.\n\n Convirtiendo...\n"); t = gettime(); u8 *z = alta + (1 << 20), *fz = (u8 *)SYS_GetArena2Hi() - (256 << 10);      /* todavia no hay monton ni imagenes: se usa toda la segunda memoria */
-    u32 nb = 6u << 20; programa_borrador(z + PILA_T, nb); zona(z + PILA_T + nb, fz - z - PILA_T - nb);
-    lwp_t h; LWP_CreateThread(&h, traducir_, NULL, z, PILA_T, LWP_GetThreadPriority(LWP_GetSelf())); LWP_JoinThread(h, NULL); SYS_Report("traducido en %u ms, memoria %u de %u\n", (unsigned)ticks_to_millisecs(gettime() - t), (unsigned)zona_usada(), (unsigned)(fz - z - PILA_T - nb)); SYS_STDIO_Report(true); informe(); dnd_wii_console_ready(); t = gettime();
-    printf(" Guardando en la SD...\n"); f = fopen(SD "codigo.nuevo", "wb"); bool ok = f != NULL; if (f) { setvbuf(f, NULL, _IONBF, 0); ok = programa_guardar(f); ok = !fclose(f) && ok; } if (ok) { remove(SD "codigo.bin"); ok = !rename(SD "codigo.nuevo", SD "codigo.bin"); /* libfat recien escribe el cambio de nombre al cerrar otro archivo */ if ((f = fopen(SD "codigo.txt", "w"))) { fprintf(f, "%u bytes de codigo, %u de datos, faltan %u\n", (unsigned)ncod, (unsigned)ndat, (unsigned)nfaltan); fclose(f); } } SYS_Report("guardado %d en %u ms\n", ok, (unsigned)ticks_to_millisecs(gettime() - t)); if (!ok) { remove(SD "codigo.nuevo"); printf(" No se pudo guardar: la proxima vez se convierte de nuevo.\n"); }
+    FILE *f = fopen(SD "codigo.bin", "rb"); u64 t = gettime(); if (f) { setvbuf(f, NULL, _IONBF, 0); bool ok = programa_leer(f, sello); fclose(f); if (!ok) { SYS_Report("lo guardado no sirve: %s\n", programa_queja); memset(lugar, 0, sizeof lugar); } if (ok) { SYS_Report("codigo leido: %u + %u bytes en %u ms\n", (unsigned)ncod, (unsigned)ndat, (unsigned)ticks_to_millisecs(gettime() - t)); return; } }
+    pantalla(); printf("\n Paso 4 de 4: convertir el programa. Puede tardar varios minutos.\n No apagues la consola.\n"); const devoptab_t *con = devoptab_list[STD_OUT]; t = gettime(); u8 *z = alta + (1 << 20), *fz = (u8 *)SYS_GetArena2Hi() - (256 << 10);      /* todavia no hay monton ni imagenes: se usa toda la segunda memoria */
+    u32 nb = 6u << 20; programa_borrador(z + PILA_T, nb); fz = (u8 *)((u32)(fz - LECTURA) & ~31u); lectura_memoria(fz, LECTURA); zona(z + PILA_T + nb, fz - z - PILA_T - nb);
+
+    lwp_t h; LWP_CreateThread(&h, traducir_, NULL, z, PILA_T, LWP_GetThreadPriority(LWP_GetSelf()) - 8); vigilar(con, t); LWP_JoinThread(h, NULL); SYS_Report("traducido en %u ms, memoria %u de %u\n", (unsigned)ticks_to_millisecs(gettime() - t), (unsigned)zona_usada(), (unsigned)(fz - z - PILA_T - nb)); SYS_STDIO_Report(true); informe(); dnd_wii_console_ready(); t = gettime();
+    printf("\x1b[12;1H Guardando en la SD...\n"); f = fopen(SD "codigo.nuevo", "wb"); bool ok = f != NULL; if (f) { setvbuf(f, NULL, _IONBF, 0); ok = programa_guardar(f); ok = !fclose(f) && ok; } if (ok) { remove(SD "codigo.bin"); ok = !rename(SD "codigo.nuevo", SD "codigo.bin"); /* libfat recien escribe el cambio de nombre al cerrar otro archivo */ if ((f = fopen(SD "codigo.txt", "w"))) { fprintf(f, "%u bytes de codigo, %u de datos, faltan %u\n", (unsigned)ncod, (unsigned)ndat, (unsigned)nfaltan); fclose(f); } } SYS_Report("guardado %d en %u ms\n", ok, (unsigned)ticks_to_millisecs(gettime() - t)); if (!ok) { remove(SD "codigo.nuevo"); printf(" No se pudo guardar: la proxima vez se convierte de nuevo.\n"); }
     /* con un nombres.txt en la SD se anota ahi donde quedo cada metodo, para poder leer un corte */
-    if ((f = fopen(SD "nombres.txt", "r"))) { fclose(f); if ((f = fopen(SD "nombres.txt", "w"))) { nombres_guardar(f); fclose(f); } }
-    SYS_STDIO_Report(true); traduccion_soltar(); zona(NULL, 0); VIDEO_SetBlack(true); VIDEO_Flush(); VIDEO_WaitVSync(); VIDEO_WaitVSync(); free(cartel); cartel = NULL;
+    if ((f = fopen(SD "nombres.txt", "r"))) { fclose(f); if ((f = fopen(SD "nombres.txt", "w"))) { setvbuf(f, (char *)fz, _IOFBF, 1 << 20); /* las DLL ya no se leen */ nombres_guardar(f); fclose(f); } }
+    SYS_STDIO_Report(true); traduccion_soltar(); zona(NULL, 0); VIDEO_SetBlack(true); VIDEO_Flush(); VIDEO_WaitVSync(); VIDEO_WaitVSync(); if (cartel != (u8 *)dnd_xna_low + LISTA) free(cartel); cartel = NULL;
 }
 static void *correr(void *x) { GX_SetCurrentGXThread(); (void)x; int r = programa_correr(alta, MONTON, __builtin_frame_address(0)); SYS_Report("FIN %d, pedido %u, recolecciones %u\n", r, (unsigned)rt_usado, (unsigned)rt_recolecciones()); exit(r); return NULL; }
 #ifdef BOTONES_PRUEBA
@@ -68,14 +87,25 @@ static void *correr(void *x) { GX_SetCurrentGXThread(); (void)x; int r = program
 int dnd_host_pad(int p, int f) { static int hay = -1; if (p) return -1; if (hay < 0) { FILE *q = fopen(SD "carrito.txt", "r"); hay = q != NULL; if (q) fclose(q); } return hay && f > 330 && f < 5400 && f % 70 < 12 ? 4096 : 0; }
 int dnd_host_pointer(float *o, int f) { (void)o; (void)f; return 0; }
 #endif
+/* La lista de ordenes de la placa y las dos pantallas, en la primera memoria, antes de que malloc la use. */
+static void apartar(void) {
+    VIDEO_Init(); u32 p = VIDEO_GetFrameBufferSize(VIDEO_GetPreferredMode(NULL)); if (p < 640 * 480 * 2) p = 640 * 480 * 2; p = (p + 64) & ~31;
+    for (int i = 2; i >= 0; i--) {      /* al empezar, malloc entrega de la primera memoria mientras le quede */
+        const u32 k = LISTA + i * p; void *m = memalign(32, k); if (m && (u32)m + k <= 0x81800000) { dnd_xna_low = m; dnd_xna_low_bytes = k; break; } free(m);
+    }
+    SYS_Report("primera memoria: %u KB en %p\n", (unsigned)dnd_xna_low_bytes >> 10, dnd_xna_low);
+}
 int main(void) {
+    apartar();
     rt_nombres = SD "nombres.txt";
 #ifdef DND_TRACE_THROW
     extern const char *rt_avisar; rt_avisar = "OutOfMemory";
 #endif
-    salida = devoptab_list[STD_OUT]; texto = stdout; al_morir = rt_parar; SYS_STDIO_Report(true); alta = (u8 *)(((u32)SYS_GetArena2Lo() + 31) & ~31); SYS_SetArena2Lo(alta + MONTON + PILA); programa_lugar(lugar, LUGAR_CODIGO, lugar + LUGAR_CODIGO, LUGAR_DATOS); trampas_poner();
+    salida = devoptab_list[STD_OUT]; texto = stdout; al_morir = rt_parar; SYS_STDIO_Report(true); alta = (u8 *)(((u32)SYS_GetArena2Lo() + 31) & ~31); SYS_SetArena2Lo(alta + MONTON + PILA);
+    programa_lugar(lugar, LUGAR_CODIGO, lugar + LUGAR_CODIGO, LUGAR_DATOS); trampas_poner();
     if (!dnd_wii_sd_mount()) dnd_wii_message("No encuentro la tarjeta SD.", ""); if (access(INSTALADO, F_OK)) { pantalla(); ins_memoria(alta + (1 << 20), (u8 *)SYS_GetArena2Hi() - (256 << 10) - alta - (1 << 20)); instalar(); }
     if (!leer_lista()) dnd_wii_message("Falta svwii/programa.txt en la SD.", "Corre primero el instalador.");
+    WPAD_Init();      /* que el control se conecte mientras se lee el codigo, no en medio de la carga del juego */
     preparar(); stdout = texto; registro(); DCFlushRange(lugar, sizeof lugar); ICInvalidateRange(cod, ncod); programa_tomar(); dnd_managed_fp_enter();
     lwp_t h; LWP_CreateThread(&h, correr, NULL, alta + MONTON, PILA, LWP_GetThreadPriority(LWP_GetSelf())); LWP_JoinThread(h, NULL); return 0;
 }

@@ -1,11 +1,5 @@
 // Reemplazos propios para la consola. Nada de aca viene del programa original: solo se lo nombra.
 using System; using System.IO; using System.Collections.Generic; using Cambios; using Microsoft.Xna.Framework;
-// Jugando de a uno y sin conexion nadie usa las versiones, los plazos de envio ni la interpolacion, que estan en cientos de miles de objetos.
-// No sirve para jugar de a dos ni por red.
-[Sin("Netcode.AbstractNetSerializable", "<Name>k__BackingField")] [Sin("Netcode.AbstractNetSerializable", "minNextDirtyTime")] [Sin("Netcode.AbstractNetSerializable", "ChangeVersion")] [Sin("Netcode.AbstractNetSerializable", "DeltaAggregateTicks")]
-[Sin("Netcode.NetFieldBase`2", "interpolationStartTick")] [Sin("Netcode.NetFieldBase`2", "previousValue")] [Sin("Netcode.NetFieldBase`2", "targetValue", "value")]
-[Sin("Netcode.NetField`2", "xmlInitialized")] [Sin("Netcode.NetEnum`1", "xmlInitialized")] [Sin("Netcode.NetRefBase`2", "deltaType")] [Sin("Netcode.NetRefBase`2", "reassigned")]
-static class Sobran { }
 // Cada objeto trae un diccionario para datos agregados, casi siempre vacio, con cuatro colecciones adentro.
 [Vago("Netcode.NetDictionary`5", "dict")] [Vago("Netcode.NetDictionary`5", "dictReassigns")] [Vago("Netcode.NetDictionary`5", "outgoingChanges")] [Vago("Netcode.NetDictionary`5", "incomingChanges")]
 [Vago("xTile.Tiles.TileIndexPropertyCollection", "m_indexKeys")]
@@ -33,14 +27,18 @@ static class Juego
     [De("StardewValley.Game1", "get_playerOneIndex")] static extern int Quien(); [Campo("StardewValley.Game1", "multiplayerMode")] static extern ref byte Modo();
     [Campo("StardewValley.Rumble", "isRumbling")] static extern ref bool Vibra(); [Campo("StardewValley.Rumble", "rumbleStrength")] static extern ref float Fuerza();
 
-    // No hay teclado: al elegir un cuadro de texto se abre siempre el teclado en pantalla, tambien si se apunto con el puntero.
+    // No hay teclado: al elegir un cuadro de texto se abre siempre el teclado en pantalla. El juego solo lo abre si cree que se usa un mando, y apretar A
+    // apuntando es para el un clic de mouse: apaga el modo mando y mueve el cursor "con el mouse". Las dos cosas se corrigen mientras mira el cuadro.
+    // Si el cuadro ya estaba elegido, el juego no vuelve a abrirlo: se abre de nuevo al apretar encima.
     [En("StardewValley.Menus.TextBox", "Update")] static void Cuadro(object yo)
     {
-        bool antes = Apuntador(); Apuntador() = false;
-        try { SeguirCuadro(yo); } finally { Apuntador() = antes; }
+        object o = Opciones(); bool antes = Apuntador(), mando = Mando(o), estaba = Elegido_(yo); Apuntador() = false; Mando(o) = true;
+        try { SeguirCuadro(yo); if (estaba && Elegido_(yo) && Teclado() == null) Abrir(yo); } finally { Apuntador() = antes; Mando(o) = mando; }
     }
     [Antes("StardewValley.Menus.TextBox", "Update")] static extern void SeguirCuadro(object yo);
     [Campo("StardewValley.Game1", "lastCursorMotionWasMouse")] static extern ref bool Apuntador();
+    [De("StardewValley.Game1", "get_options")] static extern object Opciones(); [Campo("StardewValley.Options", "gamepadControls")] static extern ref bool Mando(object o);
+    [De("StardewValley.Menus.TextBox", "get_Selected")] static extern bool Elegido_(object yo); [De("StardewValley.Game1", "get_textEntry")] static extern object Teclado(); [De("StardewValley.Game1", "showTextEntry")] static extern void Abrir(object cuadro);
 
     // El menu del titulo empieza en Cargar si hay alguna partida guardada, y si no en Nueva.
     [En("StardewValley.Menus.TitleMenu", "snapToDefaultClickableComponent")] static void Elegido(object yo)

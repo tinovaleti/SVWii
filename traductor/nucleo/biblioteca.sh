@@ -6,5 +6,5 @@ REF=$(ls -d /usr/lib/dotnet/packs/Microsoft.NETCore.App.Ref/*/ref/net8.0 "${DOTN
 cd "$R/traductor/nucleo"; python3 gen_nucleo.py; $CSC -out:"$S/Nucleo.dll" Nucleo.cs
 cd "$R"; $CSC -nullable:enable -define:TRADUCTOR -out:"$S/DolphinDotNet.Core.dll" $(ls "$NS"/*.dll | sed 's/^/-r:/') -recurse:"biblioteca/DolphinDotNet.Core/*.cs"
 $CSC -nullable:disable -define:TRADUCTOR -nowarn:0433 -out:"$S/MonoGame.Framework.dll" $N -r:"$S/DolphinDotNet.Core.dll" biblioteca/xna/*.cs
-$CSC -out:"$S/Cambios.dll" $N -r:"$S/MonoGame.Framework.dll" traductor/cambios/Base.cs traductor/cambios/Juego.cs
+$CSC -out:"$S/Cambios.dll" $N -r:"$S/MonoGame.Framework.dll" traductor/cambios/Base.cs traductor/cambios/Juego.cs traductor/cambios/Uno.cs
 ls -la "$S"/*.dll

@@ -2,6 +2,7 @@
 #include "trad.h"
 #include <setjmp.h>
 #include "dnd_managed.h"
+#include "programa.h"
 u8 *cod, *dat, *cod_mas; u32 capborr; u32 ncod, ndat, capcod, capdat; u32 *raices, nraices; static u32 capraices; u32 nfaltan;
 u32 dato(u32 n, u32 al) { ndat = ALIN(ndat, al); if (ndat + n > capdat) morir("no alcanza el lugar para los datos"); u32 r = (u32)(uintptr_t)dat + ndat; ndat += n; return r; }
 /* Lo que no se escribe despues se guarda una sola vez. */
@@ -89,23 +90,25 @@ static void tabla_ifc(Tipo *t) {
 }
 static void info_enum(Tipo *t);
 extern jmp_buf *suave; bool rotos; u32 nrotos;
+Avance avance_tr; void avance_donde(char *b, bool nombre) { Metodo *m = avance_tr.metodo; if (!m) *b = 0; else if (nombre) nombre_met(m, b); else sprintf(b, "%s, metodo %u", m->a ? m->a->nombre : "?", (unsigned)m->row); }
 void traducir_todo(Metodo *ent) {
-    u32 g0; pedir_met(ent); for (volatile u32 i = 0; i < cola.n; i++) { Metodo *volatile m = cola.v[i]; if (m->est < 2) { if (rotos) { static jmp_buf j; suave = &j; if (setjmp(j)) { nrotos++; char b[4096]; printf("ROTO %s\n", nombre_met(m, b)); m->est = 2; m->dir = (u32)(uintptr_t)cod; } else traducir(m); suave = NULL; } else traducir(m); } if (i + 1 == cola.n) for (u32 k = 0; k < armados.n; k++) { usar_desc(armados.v[k]); } if (i + 1 == cola.n) reflejar(); }
-    g0 = ndat; gasto[0] = g0; doblar();
+    avance_tr.fase = "traduciendo";
+    u32 g0; pedir_met(ent); for (volatile u32 i = 0; i < cola.n; i++) { Metodo *volatile m = cola.v[i]; avance_tr.hechos = i; avance_tr.total = cola.n; avance_tr.metodo = m; if (m->est < 2) { if (rotos) { static jmp_buf j; suave = &j; if (setjmp(j)) { nrotos++; char b[4096]; printf("ROTO %s\n", nombre_met(m, b)); m->est = 2; m->dir = (u32)(uintptr_t)cod; } else traducir(m); suave = NULL; } else traducir(m); } if (i + 1 == cola.n) for (u32 k = 0; k < armados.n; k++) { usar_desc(armados.v[k]); } if (i + 1 == cola.n) reflejar(); }
+    avance_tr.fase = "juntando lo repetido"; g0 = ndat; gasto[0] = g0; doblar(); avance_tr.fase = "uniendo las partes";
     if (ncod > capcod) morir("el codigo ocupa %u y hay lugar para %u", ncod, capcod);
     for (u32 i = 0; i < conref.n; i++) { Metodo *m = conref.v[i]; p32(m->ref, m->dir); } for (u32 i = 0; i < apuntes.n; i++) { Apunte *a = apuntes.v[i]; p32(a->at, a->m->dir); }
     for (u32 i = 0; i < armados.n; i++) { Tipo *t = armados.v[i]; if (t->vt && !t->rel) continue; Desc *d = (Desc *)(uintptr_t)t->desc; for (Tipo *u = t; u; u = u->base) if (u->rel) for (u32 k = 0; k < u->rel->llamados.n; k++) { Metodo *m = u->rel->llamados.v[k]; if (m->nma) continue; Metodo *q = entrada(t, m); d->v[m->slot] = q ? (void *)(uintptr_t)q->dir : (void *)rt_abstracto; } tabla_ifc(t); }
     gasto[1] = ndat - g0; g0 = ndat;
     /* con que otros tipos se puede usar cada uno: interfaces, y arreglos y delegados parecidos */
-    Lista bl = {0}; for (u32 i = 0; i < descs.n; i++) { Tipo *t = descs.v[i]; if (t->itf || t->k == E_SZ || t->k == E_ARR || t->deleg && t->nargs) sumar(&bl, t); }
-    for (u32 i = 0; i < descs.n; i++) { Tipo *t = descs.v[i]; if (t->itf || !t->constr) continue; const Desc *v[2048]; u32 n = 0; for (u32 k = 0; k < bl.n; k++) if (bl.v[k] != t && es_sub(t, bl.v[k]) && n < 2048) v[n++] = (Desc *)(uintptr_t)((Tipo *)bl.v[k])->desc; if (!n) continue; u32 x = unico(v, 4 * n, 4); Desc *d = (Desc *)(uintptr_t)t->desc; d->ifs = (void *)(uintptr_t)x; d->nifs = n; }
-    free(bl.v); gasto[2] = ndat - g0; g0 = ndat;
+    avance_tr.fase = "comparando los tipos"; Lista bl = {0}; for (u32 i = 0; i < descs.n; i++) { Tipo *t = descs.v[i]; if (t->itf || t->k == E_SZ || t->k == E_ARR || t->deleg && t->nargs) sumar(&bl, t); }
+    avance_tr.metodo = NULL; avance_tr.total = descs.n; for (u32 i = 0; i < descs.n; i++) { avance_tr.hechos = i; Tipo *t = descs.v[i]; if (t->itf || !t->constr) continue; const Desc *v[2048]; u32 n = 0; for (u32 k = 0; k < bl.n; k++) if (bl.v[k] != t && es_sub(t, bl.v[k]) && n < 2048) v[n++] = (Desc *)(uintptr_t)((Tipo *)bl.v[k])->desc; if (!n) continue; u32 x = unico(v, 4 * n, 4); Desc *d = (Desc *)(uintptr_t)t->desc; d->ifs = (void *)(uintptr_t)x; d->nifs = n; }
+    avance_tr.fase = "anotando los nombres"; free(bl.v); gasto[2] = ndat - g0; g0 = ndat;
     for (u32 i = 0; i < descs.n; i++) if (((Tipo *)descs.v[i])->en) info_enum(descs.v[i]);
     reflejar_fin(); gasto[3] = ndat - g0;
 }
 /* Despues de traducir se suelta todo lo del traductor. Si hay una lista guardada (rt_nombres), los nombres salen de ahi. */
 const char *rt_nombres;
-void traduccion_soltar(void) { cola.n = 0; for (int i = 0; i < nasm; i++) if (asms[i]->f) { fclose(asms[i]->f); asms[i]->f = NULL; } }
+void traduccion_soltar(void) { cola.n = 0; for (int i = 0; i < nasm; i++) if (asms[i]->f) { fclose(asms[i]->f); asms[i]->f = NULL; } lectura_memoria(NULL, 0); }
 void nombres_guardar(FILE *f) { char b[4096]; for (u32 i = 0; i < cola.n; i++) { Metodo *m = cola.v[i]; fprintf(f, "%08x %s\n", (unsigned)m->dir, nombre_met(m, b)); } }
 const char *rt_donde(u32 pc, char *b) {
     Metodo *q = NULL; u32 mejor = 0;
