@@ -1,12 +1,14 @@
 # Cómo instalar SVWii, paso a paso
 
+**Español** · [English](INSTALL.md)
+
 SVWii abre **tu propia copia** de Stardew Valley en la Wii. No trae nada del juego: la primera vez convierte la copia que vos ponés en la tarjeta SD.
 
 Stardew Valley es © ConcernedApe. SVWii no es oficial, no está afiliado a ConcernedApe ni a Nintendo y no cuenta con su aval.
 
 > **Antes de empezar**
 >
-> - Es una **versión de prueba**. Con este nombre, SVWii todavía no se probó en una Wii real, solo en el emulador Dolphin. Lo que dice "en una Wii real" se comprobó con versiones anteriores del mismo proyecto, que usaban la carpeta `starwii`.
+> - Es una **versión de prueba**. SVWii ya se instaló desde cero en una Wii real, pero no todo está confirmado ahí con esta versión. Donde dice "una versión anterior", son versiones previas del mismo proyecto, que usaban la carpeta `starwii`.
 > - Lo que dice **sin probar** puede andar o no: nadie lo comprobó todavía.
 
 ## Qué hace falta

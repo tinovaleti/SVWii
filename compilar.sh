@@ -12,5 +12,5 @@ for r in libogc2 libfat; do v=$LIBOGC2; [ $r = libogc2 ] || v=$LIBFAT; [ -d sal/
 docker run --rm -e WIIMOTE -v "$R":/r devkitpro/devkitppc bash /r/traductor/wii/juego/en-docker.sh
 case $WIIMOTE in 1) S=sal/svwii-sd ;; 0) S=sal/svwii-sd-gamecube ;; *) S=sal/svwii-sd-$WIIMOTE-no-repartir ;; esac; rm -rf "$S"; mkdir -p $S/apps
 for v in "" -varios; do A=$S/apps/svwii$v; mkdir -p $A/propio; cp sal/wii-$WIIMOTE$v/boot.dol $A/; cp paquete/meta$v.xml $A/meta.xml; cp sal/propio$v/*.dll $A/propio/; done
-cp LICENSE LICENCIAS.md CREDITOS.md INSTALAR.md $S/; cp -r licencias $S/
+cp LICENSE LICENCIAS.md CREDITOS.md INSTALAR.md INSTALL.md $S/; cp -r licencias $S/
 echo "Listo: $S"
