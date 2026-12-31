@@ -1,77 +1,69 @@
 # SVWii
 
-**Español** · [English](README.en.md)
+**English** · [Español](README.es.md)
 
-Programa **no oficial y experimental** para la Wii que prepara y abre **tu propia copia** de Stardew Valley 1.6.15 para computadora.
+An **unofficial, experimental** program for the Wii that prepares and runs **your own copy** of Stardew Valley 1.6.15 for computer.
 
-**No trae nada del juego**: ni código, ni imágenes, ni textos, ni sonidos. Sin una copia propia no hace nada. Stardew Valley es © ConcernedApe. SVWii no es oficial, no está afiliado a ConcernedApe ni a Nintendo y no cuenta con su aval. Los nombres se usan solo para decir con qué es compatible. Por favor, comprá el juego.
+**It includes nothing from the game**: no code, images, text or sound. Without your own copy it does nothing. Stardew Valley is © ConcernedApe. SVWii is not official, and it is not affiliated with or endorsed by ConcernedApe or Nintendo. Their names are used only to say what it is compatible with. Please buy the game.
 
-## Cómo funciona
+**To install it, follow the step by step guide: [INSTALL.md](INSTALL.md).**
 
-1. Un instalador lee tu copia desde la SD y convierte imágenes, datos y sonido a formatos de la Wii.
-2. Un traductor escrito para este proyecto pasa el programa de tu copia a código de la Wii, dentro de la consola.
-3. Todo lo convertido queda en `sd:/svwii`, en tu tarjeta. **No lo compartas**: contiene el juego.
+> SVWii's own screens, such as the installer and the button settings, are only in Spanish for now. The guide translates the ones you need.
 
-Los pocos cambios que hacen falta para la consola están en `traductor/cambios/`. Son código propio que nombra funciones del juego y las llama desde tu copia.
+## How it works
 
-## Estado
+1. An installer reads your copy from the SD card and converts images, data and sound to Wii formats.
+2. A translator written for this project turns your copy's program into Wii code, on the console itself.
+3. Everything it converts stays in `sd:/svwii`, on your card. **Do not share it**: it contains the game.
 
-- Son dos programas, que pueden estar juntos en la SD y comparten lo convertido y las partidas:
-  - **SVWii**, para un jugador.
-  - **SVWii de a varios**, con pantalla dividida para dos y entrada por IP a la granja de una PC en la misma red.
-- La preparación tarda varios minutos, una sola vez.
-- Versiones anteriores de los dos anduvieron en una Wii real, con una copia de Windows. **Los últimos cambios (puntero más firme, personajes animados al jugar con una PC y monstruos de la mina en pantalla dividida) solo se probaron en el emulador Dolphin.** Falta probar copias de Linux o GOG y otras versiones del juego.
-- Se omite el inicio de Steam porque ese servicio no existe en la Wii. No hay logros ni juego por Internet con amigos de Steam o GOG.
-- No lee el Classic Controller. Los Wiimotes se emparejan desde el menú de la Wii.
+The few changes the console needs are in `traductor/cambios/`. They are original code that names functions of the game and calls them from your copy.
 
-## Compilar
+## Status
 
-No hace falta para jugar: en la carpeta [descargas](descargas) hay una versión de prueba armada.
+- There are two programs. They can be on the same SD card, and they share the converted files and the saves:
+  - **SVWii**, for one player.
+  - **SVWii de a varios** (multiplayer), with split screen for two and joining a farm hosted on a computer on the same network, by IP.
+- Preparing your copy takes several minutes and is done only once.
+- SVWii has been installed from scratch on a real Wii. Earlier builds of both programs were also played on a real Wii, with a Windows copy of the game. **The latest changes (steadier pointer, animated characters when playing with a computer, and mine monsters in split screen) have only been confirmed in the Dolphin emulator.** Linux and GOG copies and other versions of the game are untested.
+- Steam startup is skipped, because that service does not exist on the Wii. There are no achievements and no online play with Steam or GOG friends.
+- The Classic Controller is not supported. Pair your Wii Remotes from the Wii itself.
 
-Hace falta Linux con Docker, .NET SDK 8, Python 3, git, curl y unzip.
+## Usage in short
+
+1. Download the zip from the [descargas](descargas) folder (downloads) and copy its `apps` folder to the root of the SD card.
+2. Copy the whole folder where the game is installed to the SD card. On Mac, `Contents` is enough.
+3. Open one of the two programs from the Homebrew Channel and press A. When it finishes, you can remove the original game folder from the SD card.
+
+Controls, split screen, playing with a computer and common problems are in [INSTALL.md](INSTALL.md).
+
+## Building
+
+You don't need this to play. Building needs Linux with Docker, .NET SDK 8, Python 3, git, curl and unzip.
 
 ```
-./compilar.sh                   # con Wiimote
-WIIMOTE=0 ./compilar.sh         # solo controles de GameCube
-WIIMOTE=wiiuse ./compilar.sh    # lector de libogc2, para comparar: no se puede repartir
+./compilar.sh                   # with Wii Remote
+WIIMOTE=0 ./compilar.sh         # GameCube controllers only
+WIIMOTE=wiiuse ./compilar.sh    # libogc2's reader, for comparison: must not be distributed
 ```
 
-La carpeta para la SD queda en `sal/`. `bash paquete/armar-zip.sh` compila y arma el zip para repartir, con las licencias y el código fuente adentro. Antes de repartir un programa compilado, leé [LICENCIAS.md](LICENCIAS.md).
+The SD card folder ends up in `sal/`. `bash paquete/armar-zip.sh VERSION` builds from the last commit and makes the zip to distribute, with the licenses and the source code inside. Before you distribute a build, read [LICENCIAS.md](LICENCIAS.md) (in Spanish). In short: ship the full zip, source code and notices included, and never distribute the `wiiuse` build.
 
-## Usar
+## Folders
 
-**La guía completa, paso a paso, está en [INSTALAR.md](INSTALAR.md).** En resumen:
-
-1. Bajá el zip de la carpeta [descargas](descargas) y copiá su carpeta `apps` a la raíz de la SD.
-2. Copiá a la SD la carpeta entera donde está instalado el juego (en Mac alcanza con `Contents`).
-3. Abrí uno de los dos programas desde el Homebrew Channel y apretá A. Al terminar podés sacar la carpeta original de la SD.
-
-Para preparar todo de nuevo, borrá `svwii/programa.txt` y `svwii/instalador.txt`.
-
-**Pantalla dividida:** cargá una partida que tenga una cabaña en la granja. Ya en la granja, el segundo Wiimote aprieta HOME, HOME de nuevo, y elige su granjero con 2. Para pasar la noche se acuestan los dos.
-
-**Con una PC:** la PC abre como anfitriona una granja con una cabaña libre, con la misma versión del juego y sin mods. En la Wii: Cooperativo, unirse por IP, y la dirección local de la PC. Usa el puerto UDP 24642. La partida se guarda en la PC.
-
-**Si la tele corta los bordes:** mantené − y + un segundo y elegí el margen en la pantalla de botones.
-
-**Si algo falla:** `svwii/registro.txt` (o `registro-varios.txt`) anota tiempos, mandos y red. Puede tener direcciones IP de tu red: miralo antes de compartirlo.
-
-## Carpetas
-
-| Carpeta | Qué hay |
+| Folder | Contents |
 | --- | --- |
-| `traductor` | Traductor, tipos básicos, reemplazos, instalador y pruebas |
-| `biblioteca` | Biblioteca de DolphinDotNet modificada y capa gráfica propia |
-| `nativo` | Tiempo de ejecución en C: memoria, dibujo, sonido, tarjeta y controles |
-| `descargas` | Programa armado para la SD |
-| `licencias` | Textos de licencias de terceros |
+| `traductor` | Translator, basic types, replacements, installer and tests |
+| `biblioteca` | Modified DolphinDotNet library and our own graphics layer |
+| `nativo` | C runtime: memory, drawing, sound, SD card and controls |
+| `descargas` | Built program for the SD card |
+| `licencias` | Third-party license texts |
 
-Pruebas en la PC, sin archivos del juego: `bash traductor/pc/armar.sh && bash traductor/pc/probar.sh` (hacen falta `qemu-user` y `gcc-powerpc-linux-gnu`).
+Tests on a computer, without game files: `bash traductor/pc/armar.sh && bash traductor/pc/probar.sh` (needs `qemu-user` and `gcc-powerpc-linux-gnu`).
 
-## Colaborar
+## Contributing
 
-No subas archivos del juego, código descompilado, partidas ajenas ni nada de `sd:/svwii`, tampoco en los reportes de fallas.
+Do not upload game files, decompiled code, other people's saves or anything from `sd:/svwii`, and that includes bug reports.
 
-## Licencia
+## License
 
-GPL-2.0, sin versiones posteriores. Ver [LICENSE](LICENSE), [CREDITOS.md](CREDITOS.md) y [LICENCIAS.md](LICENCIAS.md).
+GPL-2.0 only. See [LICENSE](LICENSE), [CREDITOS.md](CREDITOS.md) (credits) and [LICENCIAS.md](LICENCIAS.md).

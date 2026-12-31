@@ -1,30 +1,28 @@
-# SVWii 0.2, versión de prueba 1
+# SVWii 0.2, test version 2
 
-*English: download the zip in this folder and follow [INSTALL.md](../INSTALL.md).*
+**English** · [Español](LEEME.md)
 
-**Versión de prueba.** Programa no oficial y experimental para abrir en la Wii **tu propia copia** de Stardew Valley 1.6.15 para computadora.
+**Test version.** An unofficial, experimental program that runs **your own copy** of Stardew Valley 1.6.15 for computer on the Wii.
 
-**Bajá [`SVWii-0.2-prueba1.zip`](SVWii-0.2-prueba1.zip)** con el botón de descarga y seguí la guía [INSTALAR.md](../INSTALAR.md), que también viene adentro del zip.
+**Download [`SVWii-0.2-prueba2.zip`](SVWii-0.2-prueba2.zip)** with the download button and follow the guide, [INSTALL.md](../INSTALL.md), which is also inside the zip. "Prueba" means test.
 
-## Qué trae
+## What it includes
 
-- **SVWii**, para un jugador.
-- **SVWii de a varios**, con pantalla dividida para dos y entrada por IP a la granja de una computadora en la misma red.
+- **SVWii**, for one player.
+- **SVWii de a varios** (multiplayer), with split screen for two and joining a farm hosted on a computer on the same network, by IP.
 
-No trae nada del juego. Hace falta tu copia: la primera vez, la Wii la convierte.
+It includes nothing from the game. You need your own copy: the Wii converts it the first time.
 
-## Qué se probó
+## What was tested
 
-- SVWii ya se instaló desde cero en una Wii real. En el emulador Dolphin, los dos programas abren una copia ya preparada y siguen unos 3 minutos sin errores.
-- Versiones anteriores del mismo proyecto sí anduvieron en una Wii real.
-- Con estos archivos falta confirmar dormir y guardar, la pantalla dividida y el juego con una computadora.
+- SVWii has been installed from scratch on a real Wii. In the Dolphin emulator, both programs open an already prepared copy and run for about 3 minutes without errors.
+- Earlier versions of the same project worked on a real Wii.
+- With these files, sleeping and saving, split screen and playing with a computer still need to be confirmed.
 
-Guardá una copia de tus partidas antes de probar.
+The programs are the same as in test version 1. Only the guides inside the zip changed.
 
-## Si ya usabas Starwii
+Back up your saves before you try it.
 
-SVWii usa la carpeta `svwii` y no toca `starwii`. Vuelve a convertir todo, así que necesita otra vez tu copia en la tarjeta. Tus partidas anteriores no aparecen solas: la guía explica cómo copiarlas.
+## License
 
-## Licencia
-
-GPL-2.0. El zip incluye el código fuente exacto, los avisos de licencia y los créditos. Si lo repartís, repartilo entero. **No compartas la carpeta `svwii` de la tarjeta: contiene el juego.**
+GPL-2.0. The zip includes the exact source code, the license notices and the credits. If you distribute it, distribute the whole zip. **Do not share the `svwii` folder from your card: it contains the game.**
