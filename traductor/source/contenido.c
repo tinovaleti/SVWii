@@ -36,7 +36,7 @@ static uint32_t letter(Source *s) {
     return c;
 }
 static DndString *text(Source *s) {
-    static char small[4096]; uint32_t length = packed(s); char *at = length < sizeof(small) ? small : malloc(length + 1);
+    static char small[4096]; uint32_t length = packed(s); if (length > 16u << 20) { fail(s, "Texto demasiado largo."); return NULL; } char *at = length < sizeof(small) ? small : malloc(length + 1);
     if (!at) { fail(s, "Texto demasiado largo."); return NULL; }
     for (uint32_t i = 0; i < length && !stopped(s); i++) at[i] = (char)byte(s);
     at[length] = 0; DndString *made = stopped(s) ? NULL : dnd_string_from_utf8(s->heap, at);

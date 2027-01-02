@@ -69,7 +69,8 @@ public sealed class Socket : IDisposable
     private void Collect()
     {
         if(outside==0)return;var into=Inside;
-        while(!into.Full){int n=NativeNetwork.NetRead(outside,arriving!,0,arriving!.Length,sender!);if(n==-1)return;if(n<0){if(n==-5)continue;return;}into.PutOutside(arriving,n,sender![0],sender[1]);}
+        // Un paquete vacio no es nada para el juego, y en la cola taparia a los que vienen atras. Con tope, para no quedarse aca si llueven.
+        for(int reads=0;reads<512&&!into.Full;reads++){int n=NativeNetwork.NetRead(outside,arriving!,0,arriving!.Length,sender!);if(n==-1)return;if(n<0){if(n==-5)continue;return;}if(n==0)continue;into.PutOutside(arriving,n,sender![0],sender[1]);}
     }
     private LoopbackPort Inside=>inside??throw new NotSupportedException("Use the asynchronous socket API.");
     public int Available{get{Check();Collect();return Inside.Waiting;}}

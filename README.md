@@ -1,5 +1,7 @@
 # SVWii
 
+> **Experimental, untested branch.** These changes have not been tested on a real Wii. The downloads in `descargas/` do not include them. For normal use, go to the [main branch](https://github.com/tinovaleti/SVWii/tree/main).
+
 **English** · [Español](README.es.md)
 
 An **unofficial, experimental** program for the Wii that prepares and runs **your own copy** of Stardew Valley 1.6.15 for computer.

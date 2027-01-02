@@ -25,6 +25,7 @@ static Buf load(const char *dir, const char *name) {
     fseek(f, 0, SEEK_END); b.n = ftell(f); rewind(f); b.p = malloc(b.n + 1);
     size_t k = b.p ? fread(b.p, 1, b.n, f) : 0; fclose(f);
     if (k != b.n || !b.p) MAL("No pude leer %s", name);
+    b.p[b.n] = 0;      /* los nombres se leen hasta su cero final */
     return b;
 }
 static const uint8_t *at(const Buf *b, size_t o, size_t n) { if (o > b->n || n > b->n - o) MAL("Sonido cortado o de otra version"); return b->p + o; }
@@ -195,11 +196,13 @@ static void leer_banco(const char *dir, const char *name, uint32_t *fxpos, int *
 }
 
 /* ---- XSB ---- */
+/* El lugar que sigue en una de las listas, si queda. */
+static int mas(int *n) { if (*n >= MAXN) MAL("Archivo de sonidos no soportado: trae demasiadas entradas"); return (*n)++; }
 static int wave_id(unsigned track, unsigned bank) { return bank < (unsigned)nbank ? bank_base[bank] + track : 0xffff; }
-static void add_track(int id, int lo, int hi) { tracks[nt++] = (Pick){id, lo, hi}; }
+static void add_track(int id, int lo, int hi) { tracks[mas(&nt)] = (Pick){id, lo, hi}; }
 static int find_sound(const Buf *b, uint32_t off) {
     for (int i = 0; i < ns; i++) if (sound_off[i] == off) return i;
-    int id = ns++; sound_off[id] = off; Sound *s = &sounds[id]; unsigned fl = u8(b, off); uint32_t p = off + 9;
+    int id = mas(&ns); sound_off[id] = off; Sound *s = &sounds[id]; unsigned fl = u8(b, off); uint32_t p = off + 9;
     s->cat = u16(b, off + 1); s->vol = volume_cb(u8(b, off + 3)); s->pitch = s16(b, off + 4); s->ev = ne;
     int clips = 0; unsigned tr = 0, bk = 0;
     if (fl & 1) { clips = u8(b, p); p++; } else { tr = u16(b, p); bk = u8(b, p + 2); p += 3; }
@@ -209,7 +212,7 @@ static int find_sound(const Buf *b, uint32_t off) {
         p = end;
     }
     if (fl & 0x10) p += u16(b, p);
-    if (!clips) { events[ne++] = (Event){.trk = nt, .ntrk = 1}; add_track(wave_id(tr, bk), 0, 255); s->nev = 1; return id; }
+    if (!clips) { events[mas(&ne)] = (Event){.trk = nt, .ntrk = 1}; add_track(wave_id(tr, bk), 0, 255); s->nev = 1; return id; }
     for (int c = 0; c < clips; c++, p += 9) {
         int cv = volume_cb(u8(b, p)); uint32_t q = u32(b, p + 1); int n = u8(b, q++), fq = u16(b, p + 5), fmode = fq & 1 ? (fq >> 1 & 3) + 1 : 0, ffreq = u16(b, p + 7);
         /* el filtro va en lo que sobra del evento: tipo en los bits altos y frecuencia como raiz, en 8 bits */
@@ -226,24 +229,24 @@ static int find_sound(const Buf *b, uint32_t off) {
                 q += 24; }
             if (list) { int k = u16(b, q); e.type = u8(b, q + 2) & 15; q += 8; e.ntrk = k; for (int j = 0; j < k; j++, q += 5) add_track(wave_id(u16(b, q), u8(b, q + 2)), u8(b, q + 3), u8(b, q + 4)); }
             if (fmode) { e.type |= fmode << 4; e.pad = (uint8_t)lround(255 * sqrt(ffreq / 20000.0)); filters++; }
-            events[ne++] = e; s->nev++;
+            events[mas(&ne)] = e; s->nev++;
         }
     }
     return id;
 }
 static void read_cue(const Buf *b, uint32_t p, int complex, const char *name) {
-    Cue *c = &cues[nc++]; c->hash = hash(name); c->var = nv; c->limit = 255;
-    if (!complex) { vars[nv++] = (Pick){find_sound(b, u32(b, p + 1)), 0, 255}; c->nvar = 1; return; }
-    if (u8(b, p) & 4) { vars[nv++] = (Pick){find_sound(b, u32(b, p + 1)), 0, 255}; c->nvar = 1; }
+    Cue *c = &cues[mas(&nc)]; c->hash = hash(name); c->var = nv; c->limit = 255;
+    if (!complex) { vars[mas(&nv)] = (Pick){find_sound(b, u32(b, p + 1)), 0, 255}; c->nvar = 1; return; }
+    if (u8(b, p) & 4) { vars[mas(&nv)] = (Pick){find_sound(b, u32(b, p + 1)), 0, 255}; c->nvar = 1; }
     else {
         uint32_t q = u32(b, p + 1); int n = u16(b, q), fl = u16(b, q + 2), t = fl >> 3 & 7; q += 8; c->type = fl & 7; c->nvar = n;
         for (int i = 0; i < n; i++) {
             Pick v = {0, 0, 255};
-            if (t == 0 || t == 4) { int id = ns++; sound_off[id] = 0xffffffffu; sounds[id] = (Sound){.ev = ne, .nev = 1, .cat = 1}; events[ne++] = (Event){.trk = nt, .ntrk = 1}; add_track(wave_id(u16(b, q), u8(b, q + 2)), 0, 255); v.id = id; if (t == 0) { v.lo = u8(b, q + 3); v.hi = u8(b, q + 4); } q += t ? 3 : 5; }
+            if (t == 0 || t == 4) { int id = mas(&ns); sound_off[id] = 0xffffffffu; sounds[id] = (Sound){.ev = ne, .nev = 1, .cat = 1}; events[mas(&ne)] = (Event){.trk = nt, .ntrk = 1}; add_track(wave_id(u16(b, q), u8(b, q + 2)), 0, 255); v.id = id; if (t == 0) { v.lo = u8(b, q + 3); v.hi = u8(b, q + 4); } q += t ? 3 : 5; }
             else if (t == 1) { v.id = find_sound(b, u32(b, q)); v.lo = u8(b, q + 4); v.hi = u8(b, q + 5); q += 6; }
             else if (t == 3) { v.id = find_sound(b, u32(b, q)); v.lo = (uint8_t)f32(b, q + 4); v.hi = (uint8_t)f32(b, q + 8); q += 16; }
             else MAL("Tabla de variantes desconocida en %s", name);
-            vars[nv++] = v;
+            vars[mas(&nv)] = v;
         }
     }
     c->limit = u8(b, p + 9); c->fadeout = u16(b, p + 12); c->behavior = u8(b, p + 14) >> 3;
@@ -291,7 +294,7 @@ int convertir_sonido(const char *xact, const char *salida, uint32_t desde, void 
     for (int i = 1; i < nc; i++) { Cue c = cues[i]; int j = i; while (j && cues[j - 1].hash > c.hash) { cues[j] = cues[j - 1]; j--; } cues[j] = c; if (j && cues[j - 1].hash == c.hash) MAL("Dos sonidos con la misma clave"); }
     for (int i = 0; i < nt; i++) if (tracks[i].id >= nw) tracks[i].id = 0xffff;
 
-    if (ne & 1) events[ne++] = (Event){.ntrk = 1};      /* deja alineadas las tablas que siguen */
+    if (ne & 1) events[mas(&ne)] = (Event){.ntrk = 1};      /* deja alineadas las tablas que siguen */
     /* cabecera: "SWS1", tamano, cantidades, tablas */
     int np = 0; for (int i = 0; i < nrpc; i++) np += u8(&g, rpc_off[i] + 2);
     w32(0x53575331); w32(0); w32(0);

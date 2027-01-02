@@ -85,7 +85,7 @@ namespace System.Xml
     {
         private readonly Stream input; private readonly byte[] block = new byte[4096]; private int at, limit;
         private readonly List<string> attributes = new List<string>();
-        private readonly string?[] known = new string?[1024]; private char[] text = new char[64]; private int length;
+        private readonly string?[] known = new string?[1024]; private char[] text = new char[64]; private int length, nested;
         internal XmlReader(Stream input) { if (input == null) throw new ArgumentNullException("input"); this.input = input; if (Peek() == 239) { at += 3; } }
         public static XmlReader Create(Stream input) => new XmlReader(input);
         public XmlNodeType NodeType { get; private set; }
@@ -140,6 +140,7 @@ namespace System.Xml
             while (true)
             {
                 int c = Peek();
+                if (c < 0 && nested > 0) throw new XmlException("El XML termina antes de tiempo: el archivo esta cortado."); // como .NET: si no, una partida cortada se cargaria a medias
                 if (c < 0) { NodeType = XmlNodeType.None; Name = ""; EOF = true; return false; }
                 if (c != '<')
                 {
@@ -149,7 +150,7 @@ namespace System.Xml
                     NodeType = XmlNodeType.Text; Name = ""; Value = new string(text, 0, length); return true;
                 }
                 at++; c = Peek();
-                if (c == '/') { at++; Name = Word(); Spaces(); if (Next() != '>') throw new XmlException("Cierre mal escrito: " + Name); NodeType = XmlNodeType.EndElement; return true; }
+                if (c == '/') { at++; Name = Word(); Spaces(); if (Next() != '>') throw new XmlException("Cierre mal escrito: " + Name); nested--; NodeType = XmlNodeType.EndElement; return true; }
                 if (c == '?') { Until("?>"); continue; }
                 if (c == '!')
                 {
@@ -163,7 +164,7 @@ namespace System.Xml
                 while (true)
                 {
                     Spaces(); c = Peek();
-                    if (c == '>') { at++; break; }
+                    if (c == '>') { at++; nested++; break; }
                     if (c == '/') { at++; if (Next() != '>') throw new XmlException("Elemento mal escrito: " + name); IsEmptyElement = true; break; }
                     if (c < 0) throw new XmlException("Elemento sin terminar: " + name);
                     string key = Word(); Spaces(); if (Next() != '=') throw new XmlException("Atributo sin valor: " + key); Spaces(); int quote = Next(); length = 0;

@@ -1,5 +1,7 @@
 # SVWii
 
+> **Rama experimental, sin probar.** Estos cambios no se probaron en una Wii real. Los archivos de `descargas/` no los incluyen. Para usar SVWii, andá a la [rama principal](https://github.com/tinovaleti/SVWii/tree/main).
+
 [English](README.md) · **Español**
 
 Programa **no oficial y experimental** para la Wii que prepara y abre **tu propia copia** de Stardew Valley 1.6.15 para computadora.

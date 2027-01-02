@@ -61,7 +61,7 @@ static void lengths(Lzx *z, u8 *len, int from, int to) {
         int s = symbol(z, &t), n = 1, v;
         if (s == 17) { n = 4 + bits(z, 4); v = 0; }
         else if (s == 18) { n = 20 + bits(z, 5); v = 0; }
-        else if (s == 19) { n = 4 + bits(z, 1); v = (len[from] - symbol(z, &t) + 17) % 17; }
+        else if (s == 19) { n = 4 + bits(z, 1); int k = symbol(z, &t); if (k > 16) { z->bad = 1; return; } v = (len[from] - k + 17) % 17; }
         else v = (len[from] - s + 17) % 17;
         while (n-- && from < to) len[from++] = v;
     }
@@ -120,6 +120,7 @@ static struct { u8 cuadro[65536 + 16], obuf[65536]; u16 slot_of[65536]; u32 stam
 #define obuf G->obuf
 #define slot_of G->slot_of
 #define stamp G->stamp
+#define TOPE (64u << 20)      /* ningun archivo del juego se acerca; en la consola no entraria */
 static u8 *abrir(const char *ruta, size_t *tam) {
     FILE *f = fopen(ruta, "rb"); u8 h[14], *out = NULL;
     if (!f) return NULL;
@@ -127,7 +128,7 @@ static u8 *abrir(const char *ruta, size_t *tam) {
     if (fread(h, 1, 10, f) != 10 || memcmp(h, "XNB", 3)) goto mal;
     if (!(h[5] & 0x80)) {
         fseek(f, 0, SEEK_END); long n = ftell(f) - 10; fseek(f, 10, SEEK_SET);
-        if (h[5] & 0x40 || n <= 0) goto mal;
+        if (h[5] & 0x40 || n <= 0 || n > (long)TOPE) goto mal;
         if (!(out = malloc(n + 16))) { sin_memoria = 1; goto mal; }
         if (fread(out, 1, n, f) != (size_t)n) goto mal;
         fclose(f); *tam = n; return out;
@@ -135,6 +136,7 @@ static u8 *abrir(const char *ruta, size_t *tam) {
     if (fread(h + 10, 1, 4, f) != 4) goto mal;
     size_t total = h[10] | h[11] << 8 | h[12] << 16 | (u32)h[13] << 24, at = 0;
     Lzx *z = &G->lz; memset(z, 0, sizeof *z);
+    if (total > TOPE) goto mal;
     if (!(out = malloc(total + 16))) { sin_memoria = 1; goto mal; }
     while (at < total) {
         u32 want = 0x8000, len; u8 p[3];
@@ -182,24 +184,30 @@ static u8 *expand(const u8 *b, int w, int h, int format) {
 }
 /* 1: Texture2D; 2: la textura de una SpriteFont; 0: otra cosa */
 static int find_image(const u8 *b, size_t n, Image *im) {
-    const u8 *p = b; u32 readers = varint(&p); int texture = -1, font = -1;
+    /* Despues de los n bytes hay 16 mas pedidos: alcanzan para un numero que empiece antes del final. */
+    const u8 *p = b, *end = b + n; u32 readers = varint(&p); int texture = -1, font = -1;
     if (readers > 64) return 0;
     for (u32 i = 0; i < readers; i++) {
+        if (p >= end) return 0;
         u32 l = varint(&p);
-        if (p + l + 4 > b + n) return 0;
+        if (p >= end || end - p < 4 || l > (size_t)(end - p) - 4) return 0;
         if (l > 45 && !memcmp(p, "Microsoft.Xna.Framework.Content.Texture2DReader", 47)) texture = i;
         if (l > 45 && !memcmp(p, "Microsoft.Xna.Framework.Content.SpriteFontReade", 47)) font = i;
         p += l + 4;
     }
+    if (p >= end) return 0;
     varint(&p); im->own = NULL;
+    if (p >= end) return 0;
     int kind = (int)varint(&p) - 1, out = 1;
-    if (kind == font && font >= 0) { out = 2; im->body = p; kind = (int)varint(&p) - 1; }
+    if (kind == font && font >= 0) { out = 2; im->body = p; if (p >= end) return 0; kind = (int)varint(&p) - 1; }
     if (kind != texture || texture < 0) return 0;
-    u32 format = le(&p); im->w = le(&p); im->h = le(&p); le(&p); u32 size = le(&p);
-    if (p + size > b + n) return 0;
+    if (p > end || end - p < 20) return 0;
+    u32 format = le(&p), w = le(&p), h = le(&p); le(&p); u32 size = le(&p);
+    if (size > (size_t)(end - p) || !w || !h || w > 65535 || h > 65535 || (uint64_t)w * h * 4 > TOPE) return 0;      /* en el .wtx las medidas van en 16 bits */
+    im->w = w; im->h = h;
     im->after = p + size;
-    if (format >= 4 && format <= 6 && size == (u32)((im->w + 3) / 4 * ((im->h + 3) / 4)) * (format == 4 ? 8 : 16)) im->px = im->own = expand(p, im->w, im->h, format);
-    else if (format == 0 && size == (u32)im->w * im->h * 4) im->px = (u8 *)p;
+    if (format >= 4 && format <= 6 && size == (w + 3) / 4 * ((h + 3) / 4) * (format == 4 ? 8 : 16)) im->px = im->own = expand(p, im->w, im->h, format);
+    else if (format == 0 && size == w * h * 4) im->px = (u8 *)p;
     else return 0;
     return out;
 }
